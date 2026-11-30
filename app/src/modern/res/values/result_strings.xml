@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="result_back">Back</string>
+    <string name="result_loading">Loading sources…</string>
+    <string name="result_unavailable">Unable to read these sources.</string>
+    <string name="result_retry">Try again</string>
+    <string name="result_folder">Folder</string>
+    <string name="result_empty_folder">This folder is empty.</string>
+    <plurals name="result_directory_paging">
+        <item quantity="one">Up to %1$d item per page</item>
+        <item quantity="other">Up to %1$d items per page</item>
+    </plurals>
+    <string name="result_source_paging">Page %1$d. Lines can continue across pages.</string>
+    <string name="result_previous_page">Previous page</string>
+    <string name="result_next_page">Next page</string>
+    <string name="result_export">Export sources as ZIP</string>
+    <string name="result_export_default_name">decompiled</string>
+    <string name="result_export_filename">%1$s-sources.zip</string>
+    <string name="result_export_picker_unavailable">The system file picker is unavailable.</string>
+    <string name="result_export_cancel">Cancel export</string>
+    <string name="result_export_writing">Writing ZIP…</string>
+    <string name="result_export_cancelling">Cancelling ZIP export…</string>
+    <string name="result_export_saved">ZIP saved.</string>
+    <string name="result_export_cancelled">ZIP export cancelled.</string>
+    <string name="result_export_cancelled_with_document">ZIP export cancelled. An incomplete ZIP may remain at the destination.</string>
+    <string name="result_export_failed">Unable to save the ZIP. Check the result and destination, then try again.</string>
+    <string name="result_export_failed_with_document">Unable to save the ZIP. An incomplete ZIP may remain at the destination.</string>
+</resources>
