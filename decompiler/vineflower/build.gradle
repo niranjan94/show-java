@@ -235,6 +235,9 @@ import org.jetbrains.java.decompiler.util.TextBuffer;''',
       if (e.getCause() instanceof CancelationManager.CanceledException canceled) {
         throw canceled;
       }
+      if (e.getCause() instanceof VirtualMachineError fatal) {
+        throw fatal;
+      }
       throw new RuntimeException(e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();

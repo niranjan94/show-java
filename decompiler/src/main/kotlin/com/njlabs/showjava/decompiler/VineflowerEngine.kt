@@ -72,6 +72,8 @@ object VineflowerEngine : DecompilerEngine {
         }
 
         override fun writeMessage(message: String, severity: Severity, cause: Throwable) {
+            // Vineflower reports method failures as warnings, even when the VM cannot continue.
+            if (cause is VirtualMachineError) throw cause
             if (severity == Severity.ERROR) failure.compareAndSet(null, IOException(message, cause))
         }
     }
