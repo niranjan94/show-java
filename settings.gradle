@@ -34,3 +34,4 @@ dependencyResolutionManagement {
 
 rootProject.name = 'show-java'
 include ':app'
+include ':decompiler'

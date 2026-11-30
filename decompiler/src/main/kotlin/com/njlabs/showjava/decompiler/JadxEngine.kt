@@ -1,19 +1,30 @@
 package com.njlabs.showjava.decompiler
 
+import android.os.Build
 import jadx.api.JadxArgs
 import jadx.api.JadxDecompiler
 import jadx.api.impl.NoOpCodeCache
 import jadx.api.impl.SimpleCodeWriter
 import jadx.api.plugins.JadxPlugin
+import jadx.api.plugins.JadxPluginContext
 import jadx.api.plugins.loader.JadxPluginLoader
+import jadx.api.security.IJadxSecurity
 import jadx.core.plugins.files.IJadxFilesGetter
 import jadx.plugins.input.dex.DexInputPlugin
 import jadx.plugins.input.java.JavaInputPlugin
+import jadx.zip.ZipContent
+import jadx.zip.ZipReader
+import jadx.zip.fallback.FallbackZipParser
+import org.w3c.dom.Document
+import org.xml.sax.SAXException
+import java.io.File
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import javax.xml.parsers.DocumentBuilderFactory
 
 object JadxEngine : DecompilerEngine {
-    override val version = "1.5.7"
+    override val version = "1.5.6"
     override val supportedFormats = setOf(InputFormat.APK, InputFormat.DEX, InputFormat.JAR)
 
     // JADX changes its process-wide temporary directory on load and close.
@@ -29,9 +40,12 @@ object JadxEngine : DecompilerEngine {
             threadsCount = 1
             isSkipResources = true
             isSkipFilesSave = true
+            // Finally extraction uses Collection.toArray(IntFunction), added in API 33.
+            if (Build.VERSION.SDK_INT < 33) isExtractFinally = false
             codeCache = NoOpCodeCache.INSTANCE
             setCodeWriterProvider { SimpleCodeWriter(it) }
             filesGetter = WorkFiles(temp)
+            security = AndroidXmlSecurity(security)
             pluginLoader = DirectInputLoader(request.format)
         }
 
@@ -50,14 +64,40 @@ object JadxEngine : DecompilerEngine {
         override fun getTempDir(): Path = temp
     }
 
+    private class AndroidXmlSecurity(delegate: IJadxSecurity) : IJadxSecurity by delegate {
+        override fun parseXml(input: InputStream): Document {
+            // Android's DOM parser leaves DTDs unprocessed and does not support the Xerces feature flags.
+            val builder = DocumentBuilderFactory.newInstance().apply {
+                isExpandEntityReferences = false
+            }.newDocumentBuilder()
+            builder.setEntityResolver { _, _ -> throw SAXException("External XML entities are disabled") }
+            val document = builder.parse(input)
+            if (document.doctype != null) throw SAXException("XML document types are disabled")
+            return document
+        }
+    }
+
     private class DirectInputLoader(private val format: InputFormat) : JadxPluginLoader {
-        override fun load(): List<JadxPlugin> = listOf(
-            when (format) {
+        override fun load(): List<JadxPlugin> {
+            val plugin = when (format) {
                 InputFormat.APK, InputFormat.DEX -> DexInputPlugin()
                 InputFormat.JAR -> JavaInputPlugin()
-            },
-        )
+            }
+            return listOf(if (Build.VERSION.SDK_INT < 35) LegacyZipInput(plugin) else plugin)
+        }
 
         override fun close() = Unit
+    }
+
+    private class LegacyZipInput(private val plugin: JadxPlugin) : JadxPlugin by plugin {
+        override fun init(context: JadxPluginContext) {
+            // The default ZIP parser uses Inflater.setInput(ByteBuffer), added in API 35.
+            val zipReader = object : ZipReader(context.zipReader.options) {
+                override fun open(zipFile: File): ZipContent = FallbackZipParser(zipFile, options).open()
+            }
+            plugin.init(object : JadxPluginContext by context {
+                override fun getZipReader(): ZipReader = zipReader
+            })
+        }
     }
 }

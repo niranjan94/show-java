@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace = 'com.njlabs.showjava.decompiler'
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
+
+    defaultConfig {
+        minSdk = 29
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'org.benf:cfr:0.152'
+
+    // The 1.5.7 release has no split artifacts on Maven Central.
+    def jadxVersion = '1.5.6'
+    implementation "io.github.skylot:jadx-core:$jadxVersion"
+    implementation "io.github.skylot:jadx-dex-input:$jadxVersion"
+    implementation "io.github.skylot:jadx-java-input:$jadxVersion"
+}
