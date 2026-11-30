@@ -5,10 +5,9 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.util.JsonReader
+import android.util.JsonToken
 import kotlinx.coroutines.CancellationException
-import org.json.JSONException
-import org.json.JSONObject
-import org.json.JSONTokener
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
@@ -196,23 +195,40 @@ private data class LegacyDocument(val id: String, val name: String, val mimeType
 private data class LegacyMetadata(val label: String, val hasJava: Boolean, val hasResources: Boolean)
 
 private fun parseLegacyMetadata(json: String, directoryName: String): LegacyMetadata? {
-    val reader = JSONTokener(json)
     val info = try {
-        val objectValue = reader.nextValue() as? JSONObject ?: return null
-        if (reader.nextClean() != '\u0000') return null
-        objectValue
-    } catch (_: JSONException) {
+        JsonReader(json.reader()).use { reader ->
+            val fields = mutableMapOf<String, Any?>()
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val name = reader.nextName()
+                fields[name] = when (reader.peek()) {
+                    JsonToken.STRING -> reader.nextString()
+                    JsonToken.BOOLEAN -> reader.nextBoolean()
+                    JsonToken.NUMBER -> reader.nextString().toLongOrNull()
+                    else -> {
+                        reader.skipValue()
+                        null
+                    }
+                }
+            }
+            reader.endObject()
+            if (reader.peek() != JsonToken.END_DOCUMENT) return null
+            fields
+        }
+    } catch (_: IOException) {
+        return null
+    } catch (_: IllegalStateException) {
         return null
     }
-    val name = info.opt("package_name") as? String ?: return null
-    val label = info.opt("package_label") as? String ?: return null
-    val java = info.opt("has_java_sources") as? Boolean ?: return null
-    val resources = info.opt("has_xml_sources") as? Boolean ?: return null
-    val size = info.opt("source_size")
-    val created = info.opt("created_at") as? String
-    val updated = info.opt("updated_at") as? String
+    val name = info["package_name"] as? String ?: return null
+    val label = info["package_label"] as? String ?: return null
+    val java = info["has_java_sources"] as? Boolean ?: return null
+    val resources = info["has_xml_sources"] as? Boolean ?: return null
+    val size = info["source_size"] as? Long
+    val created = info["created_at"] as? String
+    val updated = info["updated_at"] as? String
     if (name != directoryName || !name.isLegacyComponent() ||
-        (!java && !resources) || (size !is Int && size !is Long) || (size as Number).toLong() < 0 ||
+        (!java && !resources) || size == null || size < 0 ||
         created.isNullOrBlank() || updated.isNullOrBlank()
     ) {
         return null

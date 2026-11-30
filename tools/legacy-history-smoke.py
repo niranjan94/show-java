@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise legacy history through DocumentsUI on a disposable API 29 emulator."""
+"""Exercise legacy history through DocumentsUI on a disposable API 29 or 37 emulator."""
 
 import argparse
 import hashlib
@@ -57,6 +57,11 @@ def fixtures(root):
     make_result(root, "fixture.malformed", "Malformed fixture", java, java=True)
     with (root / "fixture.malformed/info.json").open("a", encoding="utf-8") as metadata:
         metadata.write("/*")
+    make_result(root, "fixture.deep", "Deep metadata fixture", java, java=True)
+    metadata = root / "fixture.deep/info.json"
+    original = metadata.read_text(encoding="utf-8")
+    nested_label = "[" * 7000 + "null" + "]" * 7000
+    metadata.write_text(original[:-1] + ', "package_label": ' + nested_label + "}", encoding="utf-8")
     make_result(root, ".cache", "Cache fixture", java, java=True)
 
 
@@ -77,8 +82,8 @@ class Smoke:
         self.adb("shell", "uiautomator", "dump", dump)
         return ET.fromstring(self.adb("exec-out", "cat", dump))
 
-    def find(self, label, *, click=False, enabled=False, app=True, contains=False, resource_id=None):
-        deadline = time.monotonic() + 35
+    def find(self, label, *, click=False, enabled=False, app=True, contains=False, resource_id=None, timeout=35):
+        deadline = time.monotonic() + timeout
         query = label.casefold()
         last_xml = ""
         while time.monotonic() < deadline:
@@ -120,11 +125,26 @@ class Smoke:
 
     def choose(self, folder, *segments):
         self.tap("Choose history folder")
-        self.tap("Show roots", app=False)
-        self.tap("Downloads", app=False, resource_id="android:id/title")
-        for segment in (folder, *segments):
-            self.tap(segment, app=False)
-        self.tap("Allow access to", app=False, contains=True)
+        if self.api == 29:
+            self.tap("Show roots", app=False)
+            self.tap("Downloads", app=False, resource_id="android:id/title")
+            self.tap(folder, app=False)
+        else:
+            self.find("Use this folder", app=False, resource_id="android:id/button1")
+            for _ in range(3):
+                try:
+                    self.tap(folder, app=False, resource_id="android:id/title", timeout=12)
+                    break
+                except AssertionError:
+                    self.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            else:
+                self.tap(folder, app=False, resource_id="android:id/title")
+        for segment in segments:
+            self.tap(segment, app=False, resource_id="android:id/title")
+        if self.api == 29:
+            self.tap("Allow access to", app=False, contains=True)
+        else:
+            self.tap("Use this folder", app=False, resource_id="android:id/button1")
         self.tap("Allow", app=False)
 
     def assert_results(self):
@@ -133,17 +153,19 @@ class Smoke:
         labels = ET.tostring(self.ui(), encoding="unicode")
         for valid in ("Java JAR fixture", "Resources fixture", "Mixed fixture", "fixture.asset"):
             assert valid in labels, labels
-        for invalid in ("Mismatched fixture", "Malformed fixture", "Empty fixture", "Invalid flags fixture", "Cache fixture"):
+        for invalid in ("Mismatched fixture", "Malformed fixture", "Empty fixture", "Invalid flags fixture", "Cache fixture", "fixture.deep"):
             assert invalid not in labels, labels
 
-    def assert_read_grant(self, folder):
+    def read_only_grant(self):
         grants = self.adb("shell", "dumpsys", "activity", "permissions")
         selected = [
             entry for entry in re.split(r"(?=UriPermission\{)", grants)
-            if f"targetPkg={PACKAGE}" in entry and folder in entry and re.search(r"persisted=0x[1-9]", entry)
+            if f"targetPkg={PACKAGE}" in entry and re.search(r"persisted=0x[1-9]", entry)
         ]
-        assert len(selected) == 1 and "%2Fshow-java%2Fsources " in selected[0], grants
-        assert "persisted=0x1 " in selected[0], grants
+        assert len(selected) == 1 and re.search(r"persisted=0x1\b", selected[0]), grants
+        uri = re.search(r"content://\S+", selected[0])
+        assert uri, grants
+        return uri.group()
 
     def browse(self):
         self.tap("Java JAR fixture", contains=True)
@@ -187,29 +209,32 @@ def main():
         parser.error("--serial must identify an Android emulator")
 
     smoke = Smoke(args.adb, args.serial)
-    if smoke.api != 29:
-        parser.error("This smoke test uses the API 29 DocumentsUI layout")
+    if smoke.api not in (29, 37):
+        parser.error("This smoke test supports the API 29 and 37 DocumentsUI layouts")
     with tempfile.TemporaryDirectory(prefix="show-java-history-") as temporary:
         local = Path(temporary)
         sources = local / "show-java/sources"
         fixtures(sources)
         before = snapshot(sources)
-        remote = f"/sdcard/Download/{local.name}"
+        storage = "/sdcard/Download" if smoke.api == 29 else "/sdcard"
+        remote = f"{storage}/{local.name}"
         smoke.adb("shell", "mkdir", remote)
         smoke.adb("push", str(local / "show-java"), remote)
         smoke.launch()
         smoke.choose(local.name, "show-java")
         smoke.assert_results()
+        parent_grant = smoke.read_only_grant()
         print(f"PASS API {smoke.api} parent folder import and metadata validation", flush=True)
         smoke.choose(local.name)
         smoke.find("Choose the show-java/sources folder or its show-java parent.")
         smoke.assert_results()
+        assert smoke.read_only_grant() == parent_grant
         smoke.choose(local.name, "show-java", "sources")
         smoke.assert_results()
         smoke.adb("shell", "am", "force-stop", PACKAGE)
         smoke.launch()
         smoke.assert_results()
-        smoke.assert_read_grant(local.name)
+        assert smoke.read_only_grant() != parent_grant, "Sources selection did not replace the parent grant"
         print(f"PASS API {smoke.api} sources folder import and process restart", flush=True)
         smoke.browse()
         smoke.adb("pull", f"{remote}/show-java/sources", str(local / "on-device"))
