@@ -66,6 +66,7 @@ import com.njlabs.showjava.jobs.DecompileJobStore
 import com.njlabs.showjava.jobs.DecompileResult
 import com.njlabs.showjava.jobs.DecompileService
 import com.njlabs.showjava.jobs.JobEngine
+import com.njlabs.showjava.jobs.JobNotificationAction
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobSnapshot
 import com.njlabs.showjava.results.LegacyHistoryScreen
@@ -308,6 +309,7 @@ private fun JobStatus(jobs: JobUiState, cancel: () -> Unit, onViewSources: (Deco
     }
     if (job != null && jobs.available && (job.phase == JobPhase.QUEUED || job.phase == JobPhase.RUNNING)) {
         Button(enabled = !jobs.busy, onClick = cancel) { Text(stringResource(R.string.job_cancel)) }
+        JobNotificationAction()
     }
     jobs.snapshot.result?.let { result ->
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -38,6 +38,7 @@
     <string name="job_last_result">Last completed result · %1$s</string>
     <string name="job_notification_channel">Decompilation jobs</string>
     <string name="job_notification_working">Decompiling Java source offline</string>
+    <string name="job_enable_notifications">Enable job notifications</string>
     <plurals name="job_source_count">
         <item quantity="one">%1$d Java source file</item>
         <item quantity="other">%1$d Java source files</item>
