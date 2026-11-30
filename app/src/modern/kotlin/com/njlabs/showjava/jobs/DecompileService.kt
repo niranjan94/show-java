@@ -5,9 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.os.Process
 import android.util.Log
@@ -31,6 +34,29 @@ internal class DecompileService : Service() {
     private val serial = Mutex()
     private val store by lazy { DecompileJobStore(noBackupFilesDir.resolve(JOBS_DIRECTORY)) }
     private var inFlight = 0
+    private var foregroundNotification: Notification? = null
+    private val notificationRefresh = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val notification = foregroundNotification ?: return
+            try {
+                val manager = getSystemService(NotificationManager::class.java) ?: return
+                if (manager.areNotificationsEnabled() &&
+                    manager.activeNotifications.none { it.id == NOTIFICATION_ID && it.tag == null }
+                ) {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                }
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Could not refresh the decompilation notification", error)
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(notificationRefresh, IntentFilter(ACTION_REFRESH_NOTIFICATION), Context.RECEIVER_NOT_EXPORTED)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,7 +68,9 @@ internal class DecompileService : Service() {
         }
 
         try {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            val notification = notification()
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            foregroundNotification = notification
         } catch (error: RuntimeException) {
             Log.w(TAG, "Could not start foreground decompilation", error)
             launchRequest(startId) { store.failToStart(id) }
@@ -75,6 +103,8 @@ internal class DecompileService : Service() {
     }
 
     override fun onDestroy() {
+        foregroundNotification = null
+        if (Build.VERSION.SDK_INT >= 33) unregisterReceiver(notificationRefresh)
         scope.cancel()
         super.onDestroy()
         if (inFlight != 0) killWorker()
@@ -117,6 +147,7 @@ internal class DecompileService : Service() {
                 Log.w(TAG, "Could not access decompilation state", error)
             } finally {
                 inFlight--
+                if (inFlight == 0) foregroundNotification = null
                 stopSelfResult(startId)
             }
         }
@@ -146,6 +177,7 @@ internal class DecompileService : Service() {
     companion object {
         const val JOBS_DIRECTORY = "decompile-jobs"
         private const val EXTRA_JOB_ID = "job-id"
+        private const val ACTION_REFRESH_NOTIFICATION = "com.njlabs.showjava.action.REFRESH_DECOMPILE_NOTIFICATION"
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "decompile"
         private const val CANCEL_POLL_MS = 500L
@@ -154,6 +186,10 @@ internal class DecompileService : Service() {
         fun start(context: Context, id: UUID) {
             val intent = Intent(context, DecompileService::class.java).putExtra(EXTRA_JOB_ID, id.toString())
             checkNotNull(context.startForegroundService(intent)) { "Decompilation service is unavailable" }
+        }
+
+        fun refreshNotification(context: Context) {
+            context.sendBroadcast(Intent(ACTION_REFRESH_NOTIFICATION).setPackage(context.packageName))
         }
     }
 }

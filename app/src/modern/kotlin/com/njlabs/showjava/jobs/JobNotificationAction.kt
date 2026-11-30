@@ -29,11 +29,15 @@ internal fun JobNotificationAction() {
     val notifications = context.getSystemService(NotificationManager::class.java)
     var enabled by remember { mutableStateOf(notifications?.areNotificationsEnabled() == true) }
     var requested by rememberSaveable { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        enabled = it
+
+    fun updateEnabled(allowed: Boolean) {
+        enabled = allowed
+        if (allowed) DecompileService.refreshNotification(context)
     }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), ::updateEnabled)
     LifecycleResumeEffect(notifications) {
-        enabled = notifications?.areNotificationsEnabled() == true
+        updateEnabled(notifications?.areNotificationsEnabled() == true)
         onPauseOrDispose {}
     }
     if (!enabled) {
