@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -40,17 +41,31 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import com.njlabs.showjava.jobs.DecompileJobStore
+import com.njlabs.showjava.jobs.DecompileService
+import com.njlabs.showjava.jobs.JobPhase
+import com.njlabs.showjava.jobs.JobSnapshot
+import com.njlabs.showjava.storage.InputFormat
 import com.njlabs.showjava.storage.InputImportException
 import com.njlabs.showjava.storage.STAGED_INPUT_LIMIT_BYTES
 import com.njlabs.showjava.storage.StagedInput
 import com.njlabs.showjava.storage.StagedInputStore
 import com.njlabs.showjava.storage.inputDocument
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 class MainActivity : ComponentActivity() {
@@ -59,6 +74,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { inputViewModel.observeJobs() }
+        }
 
         setContent {
             MaterialTheme(
@@ -75,6 +93,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun InputScreen(viewModel: InputViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val jobs by viewModel.jobs.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), viewModel::select)
 
@@ -86,7 +105,7 @@ private fun InputScreen(viewModel: InputViewModel) {
         ) {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
             Button(
-                enabled = !state.busy,
+                enabled = !state.busy && !jobs.preparing,
                 onClick = {
                     try {
                         picker.launch(arrayOf("*/*"))
@@ -118,6 +137,59 @@ private fun InputScreen(viewModel: InputViewModel) {
                     Text(text, textAlign = TextAlign.Center)
                 }
             }
+            state.input?.let { input ->
+                if (input.format == InputFormat.JAR) {
+                    Button(
+                        enabled = !state.busy && jobs.available && !jobs.busy && jobs.snapshot.job?.phase?.isActive != true,
+                        onClick = viewModel::startDecompilation,
+                    ) {
+                        Text(stringResource(R.string.job_start))
+                    }
+                } else {
+                    Text(stringResource(R.string.job_jar_only), textAlign = TextAlign.Center)
+                }
+            }
+            JobStatus(jobs, viewModel::cancelDecompilation)
+        }
+    }
+}
+
+@Composable
+private fun JobStatus(jobs: JobUiState, cancel: () -> Unit) {
+    val job = jobs.snapshot.job
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        if (jobs.preparing) Text(stringResource(R.string.job_preparing))
+        if (jobs.loaded && !jobs.available) Text(stringResource(R.string.job_state_unavailable))
+        if (jobs.actionFailed) Text(stringResource(R.string.job_action_failed))
+        if (job != null && jobs.available && !jobs.preparing) {
+            val message = when (job.phase) {
+                JobPhase.QUEUED -> R.string.job_queued
+                JobPhase.RUNNING -> R.string.job_running
+                JobPhase.CANCELLING -> R.string.job_cancelling
+                JobPhase.SUCCEEDED -> R.string.job_succeeded
+                JobPhase.FAILED -> R.string.job_failed
+                JobPhase.START_FAILED -> R.string.job_start_failed
+                JobPhase.CANCELLED -> R.string.job_cancelled
+                JobPhase.INTERRUPTED -> R.string.job_interrupted
+            }
+            Text(stringResource(message, job.inputName), textAlign = TextAlign.Center)
+        }
+    }
+    if (job != null && jobs.available && (job.phase == JobPhase.QUEUED || job.phase == JobPhase.RUNNING)) {
+        Button(enabled = !jobs.busy, onClick = cancel) { Text(stringResource(R.string.job_cancel)) }
+    }
+    jobs.snapshot.result?.let { result ->
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.job_last_result, result.inputName),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(pluralStringResource(R.plurals.job_source_count, result.fileCount, result.fileCount))
+            result.preview.forEach { path -> Text(path, textAlign = TextAlign.Center) }
         }
     }
 }
@@ -128,17 +200,30 @@ internal data class InputUiState(
     @StringRes val message: Int? = null,
 )
 
+internal data class JobUiState(
+    val snapshot: JobSnapshot = JobSnapshot(),
+    val loaded: Boolean = false,
+    val available: Boolean = false,
+    val busy: Boolean = false,
+    val preparing: Boolean = false,
+    val actionFailed: Boolean = false,
+)
+
 internal class InputViewModel(application: Application) : AndroidViewModel(application) {
     private val store = StagedInputStore({ application.noBackupFilesDir.resolve("staged-input") })
+    private val jobStore by lazy { DecompileJobStore(application.noBackupFilesDir.resolve(DecompileService.JOBS_DIRECTORY)) }
+    private val jobReads = Mutex()
     private val mutableState = MutableStateFlow(InputUiState())
+    private val mutableJobs = MutableStateFlow(JobUiState())
     val state = mutableState.asStateFlow()
+    val jobs = mutableJobs.asStateFlow()
     private val restoreJob = viewModelScope.launch {
         updateInput(R.string.input_loading) { store.load() }
     }
     private var copyJob: Job? = null
 
     fun select(uri: Uri?) {
-        if (uri == null || copyJob?.isActive == true) return
+        if (uri == null || copyJob?.isActive == true || jobs.value.preparing) return
         copyJob = viewModelScope.launch {
             restoreJob.join()
             updateInput(R.string.input_copying) {
@@ -149,6 +234,59 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
 
     fun pickerUnavailable() {
         mutableState.value = state.value.copy(message = R.string.input_picker_unavailable)
+    }
+
+    fun startDecompilation() {
+        val input = state.value.input?.takeIf { it.format == InputFormat.JAR } ?: return
+        if (state.value.busy || copyJob?.isActive == true || jobs.value.snapshot.job?.phase?.isActive == true) return
+        updateJob(preparing = true) {
+            val id = jobStore.enqueue(input) ?: return@updateJob
+            try {
+                DecompileService.start(getApplication(), id)
+            } catch (_: RuntimeException) {
+                withContext(Dispatchers.IO) { jobStore.failToStart(id) }
+            }
+        }
+    }
+
+    fun cancelDecompilation() {
+        val job = jobs.value.snapshot.job ?: return
+        updateJob { withContext(Dispatchers.IO) { jobStore.cancel(job.id) } }
+    }
+
+    suspend fun observeJobs() {
+        while (true) {
+            refreshJobs()
+            delay(if (jobs.value.snapshot.job?.phase?.isActive == true) 500L else 2_000L)
+        }
+    }
+
+    private fun updateJob(preparing: Boolean = false, operation: suspend () -> Unit) {
+        if (!jobs.value.available || jobs.value.busy) return
+        mutableJobs.update { it.copy(busy = true, preparing = preparing, actionFailed = false) }
+        viewModelScope.launch {
+            try {
+                operation()
+                refreshJobs()
+            } catch (_: IOException) {
+                mutableJobs.update { it.copy(actionFailed = true) }
+            } catch (_: SecurityException) {
+                mutableJobs.update { it.copy(actionFailed = true) }
+            } finally {
+                mutableJobs.update { it.copy(busy = false, preparing = false) }
+            }
+        }
+    }
+
+    private suspend fun refreshJobs() = jobReads.withLock {
+        try {
+            val snapshot = withContext(Dispatchers.IO) { jobStore.snapshot() }
+            mutableJobs.update { it.copy(snapshot = snapshot, loaded = true, available = true) }
+        } catch (_: IOException) {
+            mutableJobs.update { it.copy(loaded = true, available = false) }
+        } catch (_: SecurityException) {
+            mutableJobs.update { it.copy(loaded = true, available = false) }
+        }
     }
 
     private suspend fun updateInput(@StringRes progress: Int, operation: suspend () -> StagedInput?) {
