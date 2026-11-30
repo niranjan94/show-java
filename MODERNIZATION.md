@@ -18,6 +18,8 @@ sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0' 'platform-tools'
 ./gradlew assembleDebug lintDebug testDebugUnitTest
 ```
 
+The debug launcher and system document picker passed on API 29. Importing the tracked fixture JAR produced a byte-for-byte private copy and the selection reopened after the app process restarted. API 37 launch verification remains pending because the local emulator's SwiftShader path repeatedly aborted SurfaceFlinger, and the ANGLE run did not reach boot completion.
+
 ## Decompiler pipeline
 
 The legacy worker collects class definitions from every DEX before splitting them into chunks, then hands the chunk set to the selected engine. Its application already requests `largeHeap`. Use legacy fixtures or the shipped app to establish output and memory baselines before replacing those paths. [Legacy input preparation](app/src/main/kotlin/com/njlabs/showjava/decompilers/JarExtractionWorker.kt#L101) · [Legacy engine dispatch](app/src/main/kotlin/com/njlabs/showjava/decompilers/JavaExtractionWorker.kt#L40) · [Legacy manifest](app/src/main/AndroidManifest.xml#L41)
