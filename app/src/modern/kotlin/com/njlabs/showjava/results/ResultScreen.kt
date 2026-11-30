@@ -65,17 +65,30 @@ import java.nio.file.DirectoryIteratorException
 
 @Composable
 internal fun ResultScreen(result: DecompileResult, onBack: () -> Unit) {
-    key(result.id) {
-        ResultBrowser(result, onBack)
-    }
-}
-
-@Composable
-private fun ResultBrowser(result: DecompileResult, onBack: () -> Unit) {
     val application = LocalContext.current.applicationContext
     val sources = remember(application, result.id) {
         PublishedSources({ application.noBackupFilesDir }, result.id)
     }
+    key(result.id) {
+        ResultBrowser(result.inputName, sources, onBack) { atRoot, showAction ->
+            if (atRoot) {
+                Text(
+                    pluralStringResource(R.plurals.job_source_count, result.fileCount, result.fileCount),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+            ExportControls(result, sources, showAction)
+        }
+    }
+}
+
+@Composable
+internal fun ResultBrowser(
+    resultName: String,
+    sources: BrowseSources,
+    onBack: () -> Unit,
+    actions: @Composable (atRoot: Boolean, showExport: Boolean) -> Unit = { _, _ -> },
+) {
     var directory by rememberSaveable { mutableStateOf("") }
     var directoryAnchor by rememberSaveable { mutableStateOf<String?>(null) }
     var previousDirectoryPage by rememberSaveable { mutableStateOf(false) }
@@ -108,13 +121,11 @@ private fun ResultBrowser(result: DecompileResult, onBack: () -> Unit) {
         produceState<ResultContent>(ResultContent.Loading, sources) {
             value = try {
                 withContext(Dispatchers.IO) {
+                    val context = currentCoroutineContext()
                     if (file == null) {
-                        val context = currentCoroutineContext()
-                        ResultContent.Directory(sources.readDirectory(location, anchor, backwards) {
-                            context.ensureActive()
-                        })
+                        ResultContent.Directory(sources.readDirectory(location, anchor, backwards, context::ensureActive))
                     } else {
-                        ResultContent.Source(sources.readSource(location, file, pageIndex))
+                        ResultContent.Source(sources.readSource(location, file, pageIndex, context::ensureActive))
                     }
                 }
             } catch (_: IOException) {
@@ -126,7 +137,7 @@ private fun ResultBrowser(result: DecompileResult, onBack: () -> Unit) {
             }
         }
     }
-    val title = file ?: directory.substringAfterLast('/').ifEmpty { result.inputName }
+    val title = file ?: directory.substringAfterLast('/').ifEmpty { resultName }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
@@ -141,12 +152,7 @@ private fun ResultBrowser(result: DecompileResult, onBack: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (file == null && directory.isEmpty()) {
-            Text(
-                pluralStringResource(R.plurals.job_source_count, result.fileCount, result.fileCount),
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        } else if (directory.isNotEmpty()) {
+        if (directory.isNotEmpty()) {
             Text(
                 sourceLabel(directory),
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -155,7 +161,7 @@ private fun ResultBrowser(result: DecompileResult, onBack: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        ExportControls(result, sources, showAction = file == null)
+        actions(file == null && directory.isEmpty(), file == null)
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val page = content) {
@@ -247,6 +253,18 @@ private fun DirectoryContents(
 @Composable
 private fun SourceContents(page: SourcePage, pageIndex: Long, onPrevious: () -> Unit, onNext: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
+        if (page.binary || page.truncated) {
+            val notice = when {
+                !page.binary -> R.string.legacy_text_preview
+                page.truncated -> R.string.legacy_binary_excerpt
+                else -> R.string.legacy_binary_preview
+            }
+            Text(
+                stringResource(notice),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         val codeStyle = MaterialTheme.typography.bodyMedium.copy(
             fontFamily = FontFamily.Monospace,
             textDirection = TextDirection.Ltr,
@@ -373,7 +391,7 @@ private fun ExportControls(result: DecompileResult, sources: PublishedSources, s
     }
 }
 
-private fun sourceLabel(name: String): String = name.map {
+internal fun sourceLabel(name: String): String = name.map {
     if (it.isISOControl() || it.category == CharCategory.FORMAT) '\uFFFD' else it
 }.joinToString("")
 

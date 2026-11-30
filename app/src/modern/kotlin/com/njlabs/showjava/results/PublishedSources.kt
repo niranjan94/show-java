@@ -19,7 +19,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 internal const val DIRECTORY_PAGE_SIZE = 100
-private const val SOURCE_PAGE_BYTES = 8 * 1024L
+internal const val SOURCE_PAGE_BYTES = 8 * 1024
 private const val LINE_BREAK_LOOKAHEAD = 256
 
 internal data class SourceEntry(val name: String, val directory: Boolean)
@@ -30,10 +30,20 @@ internal data class DirectoryPage(
     val hasNext: Boolean,
 )
 
-internal data class SourcePage(val lines: List<String>, val hasNext: Boolean)
+internal data class SourcePage(
+    val lines: List<String>,
+    val hasNext: Boolean,
+    val binary: Boolean = false,
+    val truncated: Boolean = false,
+)
 
-internal class PublishedSources(private val noBackupDirectory: () -> File, private val resultId: UUID) {
-    fun readDirectory(
+internal interface BrowseSources {
+    fun readDirectory(relative: String, anchor: String?, previousPage: Boolean, checkActive: () -> Unit): DirectoryPage
+    fun readSource(relative: String, name: String, page: Long, checkActive: () -> Unit): SourcePage
+}
+
+internal class PublishedSources(private val noBackupDirectory: () -> File, private val resultId: UUID) : BrowseSources {
+    override fun readDirectory(
         relative: String,
         anchor: String?,
         previousPage: Boolean,
@@ -64,24 +74,15 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
         )
     }
 
-    fun readSource(relative: String, name: String, page: Long): SourcePage = openDirectory(relative).use { directory ->
-        val child = component(name)
-        val attributes = directory.getFileAttributeView(child, BasicFileAttributeView::class.java, NOFOLLOW_LINKS)
-            .readAttributes()
-        if (!attributes.isRegularFile || !name.endsWith(".java")) throw IOException("Invalid Java source")
-        directory.newByteChannel(child, setOf(READ, NOFOLLOW_LINKS)).use { source ->
-            val size = source.size()
-            if (page !in 0..((size - 1).coerceAtLeast(0) / SOURCE_PAGE_BYTES)) {
-                throw IOException("Source page is out of range")
-            }
-            val offset = page * SOURCE_PAGE_BYTES
-            val start = source.pageBoundary(offset, size)
-            val end = source.pageBoundary(offset + minOf(size - offset, SOURCE_PAGE_BYTES), size)
-            val text = source.readBytes(start, (end - start).toInt()).toString(Charsets.UTF_8)
-            val visibleText = if (end < size) text.removeSuffix("\n").removeSuffix("\r") else text
-            SourcePage(visibleText.lines(), end < size)
+    override fun readSource(relative: String, name: String, page: Long, checkActive: () -> Unit): SourcePage =
+        openDirectory(relative).use { directory ->
+            checkActive()
+            val child = component(name)
+            val attributes = directory.getFileAttributeView(child, BasicFileAttributeView::class.java, NOFOLLOW_LINKS)
+                .readAttributes()
+            if (!attributes.isRegularFile || !name.endsWith(".java")) throw IOException("Invalid Java source")
+            directory.newByteChannel(child, setOf(READ, NOFOLLOW_LINKS)).use { it.readTextPage(page) }
         }
-    }
 
     fun writeZip(zip: ZipOutputStream, expectedFileCount: Int, checkActive: () -> Unit) {
         openDirectory("").use { root ->
@@ -163,6 +164,19 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
         }
         return Paths.get(name)
     }
+}
+
+internal fun SeekableByteChannel.readTextPage(page: Long): SourcePage {
+    val size = size()
+    if (page !in 0..((size - 1).coerceAtLeast(0) / SOURCE_PAGE_BYTES)) {
+        throw IOException("Source page is out of range")
+    }
+    val offset = page * SOURCE_PAGE_BYTES
+    val start = pageBoundary(offset, size)
+    val end = pageBoundary(offset + minOf(size - offset, SOURCE_PAGE_BYTES.toLong()), size)
+    val text = readBytes(start, (end - start).toInt()).toString(Charsets.UTF_8)
+    val visibleText = if (end < size) text.removeSuffix("\n").removeSuffix("\r") else text
+    return SourcePage(visibleText.lines(), end < size)
 }
 
 private fun SeekableByteChannel.pageBoundary(offset: Long, size: Long): Long {

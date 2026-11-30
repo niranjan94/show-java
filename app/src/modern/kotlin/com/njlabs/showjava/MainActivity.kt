@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -64,6 +65,8 @@ import com.njlabs.showjava.jobs.DecompileService
 import com.njlabs.showjava.jobs.JobEngine
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobSnapshot
+import com.njlabs.showjava.results.LegacyHistoryScreen
+import com.njlabs.showjava.results.LegacyHistoryViewModel
 import com.njlabs.showjava.results.ResultScreen
 import com.njlabs.showjava.storage.InputImportException
 import com.njlabs.showjava.storage.STAGED_INPUT_LIMIT_BYTES
@@ -85,6 +88,7 @@ import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private val inputViewModel by viewModels<InputViewModel>()
+    private val historyViewModel by viewModels<LegacyHistoryViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,7 +102,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    ShowJavaScreen(inputViewModel)
+                    ShowJavaScreen(inputViewModel, historyViewModel)
                 }
             }
         }
@@ -120,19 +124,25 @@ private val openResultSaver = listSaver<DecompileResult?, Any>(
 )
 
 @Composable
-private fun ShowJavaScreen(viewModel: InputViewModel) {
+private fun ShowJavaScreen(viewModel: InputViewModel, historyViewModel: LegacyHistoryViewModel) {
     var openResult by rememberSaveable(stateSaver = openResultSaver) { mutableStateOf<DecompileResult?>(null) }
+    var openHistory by rememberSaveable { mutableStateOf(false) }
     val inputScroll = rememberScrollState()
     val result = openResult
-    if (result == null) {
-        InputScreen(viewModel, inputScroll, onViewSources = { openResult = it })
-    } else {
-        ResultScreen(result, onBack = { openResult = null })
+    when {
+        result != null -> ResultScreen(result, onBack = { openResult = null })
+        openHistory -> LegacyHistoryScreen(historyViewModel, onBack = { openHistory = false })
+        else -> InputScreen(viewModel, inputScroll, onViewSources = { openResult = it }, onHistory = { openHistory = true })
     }
 }
 
 @Composable
-private fun InputScreen(viewModel: InputViewModel, scroll: ScrollState, onViewSources: (DecompileResult) -> Unit) {
+private fun InputScreen(
+    viewModel: InputViewModel,
+    scroll: ScrollState,
+    onViewSources: (DecompileResult) -> Unit,
+    onHistory: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -197,6 +207,7 @@ private fun InputScreen(viewModel: InputViewModel, scroll: ScrollState, onViewSo
                 }
             }
             JobStatus(jobs, viewModel::cancelDecompilation, onViewSources)
+            TextButton(onClick = onHistory) { Text(stringResource(R.string.legacy_history)) }
         }
     }
 }

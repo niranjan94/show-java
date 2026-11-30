@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="legacy_history">Legacy history</string>
+    <string name="legacy_choose_help">Choose the show-java/sources folder or its show-java parent.</string>
+    <string name="legacy_choose_folder">Choose history folder</string>
+    <string name="legacy_loading">Checking legacy history…</string>
+    <string name="legacy_no_results">No valid legacy results were found in this folder.</string>
+    <string name="legacy_invalid_folder">Choose the show-java/sources folder or its show-java parent.</string>
+    <string name="legacy_unavailable">Unable to read this history. Choose the folder again to restore access.</string>
+    <string name="legacy_scan_limit">This folder has too many items to check.</string>
+    <string name="legacy_text_preview">Text preview. The provider does not support opening the rest of the file.</string>
+    <string name="legacy_binary_preview">Binary preview</string>
+    <string name="legacy_binary_excerpt">Binary preview of the first 256 bytes</string>
+</resources>
