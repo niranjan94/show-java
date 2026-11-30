@@ -16,6 +16,7 @@ Thumbs.db
 .project
 .idea
 .gradle
+/.kotlin/
 build
 *.iml
 google-services.json
