@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Show Java</string>
+    <string name="input_choose">Choose a file</string>
+    <string name="input_formats">APK, JAR, DEX, or legacy ODEX</string>
+    <string name="input_loading">Checking for a saved file…</string>
+    <string name="input_copying">Copying file…</string>
+    <string name="input_staged">Stored on this device · %1$s</string>
+    <string name="input_unsupported">Choose an APK, JAR, DEX, or legacy ODEX file.</string>
+    <string name="input_malformed">The file is incomplete or does not match its format.</string>
+    <string name="input_too_large">Choose a file that is %1$s or smaller.</string>
+    <string name="input_unreadable">Unable to open the selected file.</string>
+    <string name="input_io_error">Unable to read or save the file. Check the file and available storage, then try again.</string>
+    <string name="input_picker_unavailable">The system file picker is unavailable.</string>
 </resources>
