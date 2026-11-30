@@ -6,27 +6,32 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -94,7 +99,6 @@ internal fun ResultBrowser(
     var previousDirectoryPage by rememberSaveable { mutableStateOf(false) }
     var openFile by rememberSaveable { mutableStateOf<String?>(null) }
     var sourcePage by rememberSaveable { mutableLongStateOf(0L) }
-    var reload by remember { mutableIntStateOf(0) }
     val goBack: () -> Unit = {
         when {
             openFile != null -> {
@@ -117,16 +121,116 @@ internal fun ResultBrowser(
     val file = openFile
     val pageIndex = sourcePage
     val directoryScroll = key(location, anchor, backwards) { rememberLazyListState() }
-    val content by key(location, anchor, backwards, file, pageIndex, reload) {
-        produceState<ResultContent>(ResultContent.Loading, sources) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val expanded = maxWidth >= 840.dp
+        val showDirectory = expanded || file == null
+        val directoryWidth = (maxWidth * 0.3f).coerceIn(264.dp, 360.dp)
+        val title = if (expanded) resultName else file ?: location.substringAfterLast('/').ifEmpty { resultName }
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = goBack) { Text(stringResource(R.string.result_back)) }
+                ResultTitle(title, Modifier.weight(1f))
+            }
+            if (!expanded && location.isNotEmpty()) DirectoryPath(location)
+            actions(showDirectory && location.isEmpty(), showDirectory)
+            HorizontalDivider()
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (showDirectory) {
+                    Column(if (expanded) Modifier.width(directoryWidth) else Modifier.weight(1f)) {
+                        if (expanded && location.isNotEmpty()) {
+                            DirectoryPath(location, Modifier.padding(vertical = 8.dp))
+                            HorizontalDivider()
+                        }
+                        key(location, anchor, backwards) {
+                            ResultPage(sources, load = { readDirectory(location, anchor, backwards, it) }) { page ->
+                                DirectoryContents(
+                                    page,
+                                    directoryScroll,
+                                    selectedFile = file,
+                                    onOpen = { entry ->
+                                        if (entry.directory) {
+                                            directory = if (location.isEmpty()) entry.name else "$location/${entry.name}"
+                                            directoryAnchor = null
+                                            previousDirectoryPage = false
+                                            openFile = null
+                                            sourcePage = 0
+                                        } else if (file != entry.name) {
+                                            openFile = entry.name
+                                            sourcePage = 0
+                                        }
+                                    },
+                                    onPrevious = {
+                                        directoryAnchor = page.entries.first().name
+                                        previousDirectoryPage = true
+                                    },
+                                    onNext = {
+                                        directoryAnchor = page.entries.last().name
+                                        previousDirectoryPage = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (expanded) VerticalDivider(Modifier.fillMaxHeight())
+                if (file != null) {
+                    Column(Modifier.weight(1f)) {
+                        if (expanded) {
+                            ResultTitle(file, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            HorizontalDivider()
+                        }
+                        key(location, file, pageIndex) {
+                            ResultPage(sources, load = { readSource(location, file, pageIndex, it) }) { page ->
+                                SourceContents(page, pageIndex, onPrevious = { sourcePage-- }, onNext = { sourcePage++ })
+                            }
+                        }
+                    }
+                } else if (expanded) {
+                    Column(Modifier.weight(1f)) { ResultMessage(R.string.result_select_file) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultTitle(title: String, modifier: Modifier) {
+    Text(
+        text = sourceLabel(title),
+        modifier = modifier.semantics { heading() },
+        style = MaterialTheme.typography.titleLarge,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun DirectoryPath(path: String, modifier: Modifier = Modifier) {
+    Text(
+        text = sourceLabel(path),
+        modifier = modifier.padding(horizontal = 16.dp),
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun <T> ResultPage(
+    sources: BrowseSources,
+    load: BrowseSources.(checkActive: () -> Unit) -> T,
+    content: @Composable (T) -> Unit,
+) {
+    var reload by remember(sources) { mutableIntStateOf(0) }
+    val state by key(sources, reload) {
+        produceState<ResultContent<T>>(ResultContent.Loading) {
             value = try {
                 withContext(Dispatchers.IO) {
                     val context = currentCoroutineContext()
-                    if (file == null) {
-                        ResultContent.Directory(sources.readDirectory(location, anchor, backwards, context::ensureActive))
-                    } else {
-                        ResultContent.Source(sources.readSource(location, file, pageIndex, context::ensureActive))
-                    }
+                    ResultContent.Loaded(sources.load(context::ensureActive))
                 }
             } catch (_: IOException) {
                 ResultContent.Unavailable
@@ -137,64 +241,10 @@ internal fun ResultBrowser(
             }
         }
     }
-    val title = file ?: directory.substringAfterLast('/').ifEmpty { resultName }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = goBack) { Text(stringResource(R.string.result_back)) }
-            Text(
-                text = sourceLabel(title),
-                modifier = Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (directory.isNotEmpty()) {
-            Text(
-                sourceLabel(directory),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        actions(file == null && directory.isEmpty(), file == null)
-        HorizontalDivider()
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (val page = content) {
-                ResultContent.Loading -> ResultMessage(R.string.result_loading)
-                ResultContent.Unavailable -> ResultMessage(R.string.result_unavailable, onRetry = { reload++ })
-                is ResultContent.Directory -> {
-                    DirectoryContents(
-                        page.value,
-                        directoryScroll,
-                        onOpen = { entry ->
-                            if (entry.directory) {
-                                directory = if (directory.isEmpty()) entry.name else "$directory/${entry.name}"
-                                directoryAnchor = null
-                                previousDirectoryPage = false
-                            } else {
-                                openFile = entry.name
-                            }
-                        },
-                        onPrevious = {
-                            directoryAnchor = page.value.entries.first().name
-                            previousDirectoryPage = true
-                        },
-                        onNext = {
-                            directoryAnchor = page.value.entries.last().name
-                            previousDirectoryPage = false
-                        },
-                    )
-                }
-                is ResultContent.Source -> key(file, sourcePage) {
-                    SourceContents(page.value, sourcePage, onPrevious = { sourcePage-- }, onNext = { sourcePage++ })
-                }
-            }
-        }
+    when (val page = state) {
+        ResultContent.Loading -> ResultMessage(R.string.result_loading)
+        ResultContent.Unavailable -> ResultMessage(R.string.result_unavailable, onRetry = { reload++ })
+        is ResultContent.Loaded -> content(page.value)
     }
 }
 
@@ -216,6 +266,7 @@ private fun ResultMessage(@StringRes message: Int, onRetry: (() -> Unit)? = null
 private fun DirectoryContents(
     page: DirectoryPage,
     scroll: LazyListState,
+    selectedFile: String?,
     onOpen: (SourceEntry) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -227,13 +278,23 @@ private fun DirectoryContents(
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll) {
             items(page.entries, key = SourceEntry::name) { entry ->
+                val selected = !entry.directory && entry.name == selectedFile
+                val openEntry = if (entry.directory) {
+                    Modifier.clickable(role = Role.Button) { onOpen(entry) }
+                } else {
+                    Modifier.selectable(selected, role = Role.Button) { onOpen(entry) }
+                }
+                val highlight = if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier
                 Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) { onOpen(entry) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).then(highlight).then(openEntry)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(sourceLabel(entry.name), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        sourceLabel(entry.name),
+                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                     if (entry.directory) {
                         Text(stringResource(R.string.result_folder), style = MaterialTheme.typography.bodySmall)
                     }
@@ -395,9 +456,8 @@ internal fun sourceLabel(name: String): String = name.map {
     if (it.isISOControl() || it.category == CharCategory.FORMAT) '\uFFFD' else it
 }.joinToString("")
 
-private sealed interface ResultContent {
-    data object Loading : ResultContent
-    data object Unavailable : ResultContent
-    data class Directory(val value: DirectoryPage) : ResultContent
-    data class Source(val value: SourcePage) : ResultContent
+private sealed interface ResultContent<out T> {
+    data object Loading : ResultContent<Nothing>
+    data object Unavailable : ResultContent<Nothing>
+    data class Loaded<T>(val value: T) : ResultContent<T>
 }

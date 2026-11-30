@@ -21,6 +21,7 @@
     <string name="result_retry">Try again</string>
     <string name="result_folder">Folder</string>
     <string name="result_empty_folder">This folder is empty.</string>
+    <string name="result_select_file">Select a file to preview.</string>
     <plurals name="result_directory_paging">
         <item quantity="one">Up to %1$d item per page</item>
         <item quantity="other">Up to %1$d items per page</item>
