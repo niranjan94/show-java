@@ -12,6 +12,11 @@
     <string name="input_unreadable">Unable to open the selected file.</string>
     <string name="input_io_error">Unable to read or save the file. Check the file and available storage, then try again.</string>
     <string name="input_picker_unavailable">The system file picker is unavailable.</string>
+    <string name="installed_choose">Choose an installed app</string>
+    <string name="installed_loading">Finding launchable apps…</string>
+    <string name="installed_unavailable">Unable to list installed apps.</string>
+    <string name="installed_empty">No launchable apps found.</string>
+    <string name="installed_base_apk">Only the base APK is imported. You can choose an APK file separately.</string>
     <string name="engine_selection">Decompiler</string>
     <string name="engine_cfr" translatable="false">CFR</string>
     <string name="engine_jadx" translatable="false">JADX</string>

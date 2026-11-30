@@ -2,9 +2,12 @@ package com.njlabs.showjava
 
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.OperationCanceledException
+import android.os.Process
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,16 +71,21 @@ import com.njlabs.showjava.jobs.JobSnapshot
 import com.njlabs.showjava.results.LegacyHistoryScreen
 import com.njlabs.showjava.results.LegacyHistoryViewModel
 import com.njlabs.showjava.results.ResultScreen
+import com.njlabs.showjava.storage.InputDocument
 import com.njlabs.showjava.storage.InputImportException
+import com.njlabs.showjava.storage.InstalledApp
+import com.njlabs.showjava.storage.InstalledAppPicker
 import com.njlabs.showjava.storage.STAGED_INPUT_LIMIT_BYTES
 import com.njlabs.showjava.storage.StagedInput
 import com.njlabs.showjava.storage.StagedInputStore
+import com.njlabs.showjava.storage.decompilerDocumentUri
 import com.njlabs.showjava.storage.inputDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -96,6 +104,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { inputViewModel.observeJobs() }
         }
+        if (savedInstanceState == null) importDocument(intent)
 
         setContent {
             MaterialTheme(
@@ -106,6 +115,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        importDocument(intent)
+    }
+
+    private fun importDocument(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW && intent.action != Intent.ACTION_SEND) return
+        val uri = intent.decompilerDocumentUri()
+        val readGrant = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        if (uri == null || intent.flags and readGrant == 0 ||
+            checkUriPermission(uri, Process.myPid(), Process.myUid(), readGrant) != PackageManager.PERMISSION_GRANTED
+        ) {
+            inputViewModel.documentUnavailable()
+            return
+        }
+        inputViewModel.select(uri, intent.type)
     }
 }
 
@@ -146,7 +173,15 @@ private fun InputScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), viewModel::select)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { viewModel.select(it) }
+    var chooseInstalledApp by rememberSaveable { mutableStateOf(false) }
+
+    if (chooseInstalledApp) {
+        InstalledAppPicker(onDismiss = { chooseInstalledApp = false }) { app ->
+            chooseInstalledApp = false
+            viewModel.selectInstalledApp(app)
+        }
+    }
 
     Box(modifier = Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(
@@ -168,6 +203,12 @@ private fun InputScreen(
                 Text(stringResource(R.string.input_choose))
             }
             Text(stringResource(R.string.input_formats), textAlign = TextAlign.Center)
+            TextButton(
+                enabled = !state.busy && !jobs.preparing,
+                onClick = { chooseInstalledApp = true },
+            ) {
+                Text(stringResource(R.string.installed_choose))
+            }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -309,14 +350,36 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         updateInput(R.string.input_loading) { store.load() }
     }
     private var copyJob: Job? = null
+    private var pendingDocument: (() -> InputDocument)? = null
 
-    fun select(uri: Uri?) {
-        if (uri == null || copyJob?.isActive == true || jobs.value.preparing) return
+    fun select(uri: Uri?, offeredType: String? = null) {
+        if (uri != null) {
+            selectDocument { getApplication<Application>().contentResolver.inputDocument(uri, offeredType) }
+        }
+    }
+
+    fun selectInstalledApp(app: InstalledApp) {
+        selectDocument { getApplication<Application>().packageManager.inputDocument(app) }
+    }
+
+    private fun selectDocument(document: () -> InputDocument) {
+        pendingDocument = document
+        if (copyJob?.isActive == true) return
         copyJob = viewModelScope.launch {
             restoreJob.join()
-            updateInput(R.string.input_copying) {
-                store.stage { getApplication<Application>().contentResolver.inputDocument(uri) }
+            while (true) {
+                jobs.first { !it.preparing }
+                val next = pendingDocument ?: break
+                pendingDocument = null
+                updateInput(R.string.input_copying) { store.stage(next) }
             }
+        }
+    }
+
+    fun documentUnavailable() {
+        viewModelScope.launch {
+            restoreJob.join()
+            mutableState.update { it.copy(message = R.string.input_unreadable) }
         }
     }
 
