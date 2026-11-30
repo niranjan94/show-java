@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,6 +73,9 @@ import com.njlabs.showjava.jobs.JobEngine
 import com.njlabs.showjava.jobs.JobNotificationAction
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobSnapshot
+import com.njlabs.showjava.preferences.AppTheme
+import com.njlabs.showjava.preferences.AppearanceAction
+import com.njlabs.showjava.preferences.PreferencesViewModel
 import com.njlabs.showjava.results.LegacyHistoryScreen
 import com.njlabs.showjava.results.LegacyHistoryViewModel
 import com.njlabs.showjava.results.ResultScreen
@@ -100,6 +105,7 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
     private val inputViewModel by viewModels<InputViewModel>()
     private val historyViewModel by viewModels<LegacyHistoryViewModel>()
+    private val preferencesViewModel by viewModels<PreferencesViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,12 +116,24 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) importDocument(intent)
 
         setContent {
+            val preferences by preferencesViewModel.preferences.collectAsStateWithLifecycle()
+            val dark = when (preferences.theme) {
+                AppTheme.SYSTEM -> isSystemInDarkTheme()
+                AppTheme.LIGHT -> false
+                AppTheme.DARK -> true
+            }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
             MaterialTheme(
-                colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
+                colorScheme = if (dark) darkColorScheme() else lightColorScheme(),
             ) {
                 ReconcileProPurchases()
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    ShowJavaScreen(inputViewModel) { historyViewModel }
+                    ShowJavaScreen(inputViewModel, preferencesViewModel) { historyViewModel }
                 }
             }
         }
@@ -155,7 +173,11 @@ private val openResultSaver = listSaver<DecompileResult?, Any>(
 )
 
 @Composable
-private fun ShowJavaScreen(viewModel: InputViewModel, historyViewModel: () -> LegacyHistoryViewModel) {
+private fun ShowJavaScreen(
+    viewModel: InputViewModel,
+    preferencesViewModel: PreferencesViewModel,
+    historyViewModel: () -> LegacyHistoryViewModel,
+) {
     var openResult by rememberSaveable(stateSaver = openResultSaver) { mutableStateOf<DecompileResult?>(null) }
     var openHistory by rememberSaveable { mutableStateOf(false) }
     val inputScroll = rememberScrollState()
@@ -163,25 +185,38 @@ private fun ShowJavaScreen(viewModel: InputViewModel, historyViewModel: () -> Le
     when {
         result != null -> ResultScreen(result, onBack = { openResult = null })
         openHistory -> LegacyHistoryScreen(historyViewModel(), onBack = { openHistory = false })
-        else -> InputScreen(viewModel, inputScroll, onViewSources = { openResult = it }, onHistory = { openHistory = true })
+        else -> InputScreen(
+            viewModel,
+            preferencesViewModel,
+            inputScroll,
+            onViewSources = { openResult = it },
+            onHistory = { openHistory = true },
+        )
     }
 }
 
 @Composable
 private fun InputScreen(
     viewModel: InputViewModel,
+    preferencesViewModel: PreferencesViewModel,
     scroll: ScrollState,
     onViewSources: (DecompileResult) -> Unit,
     onHistory: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
+    val preferences by preferencesViewModel.preferences.collectAsStateWithLifecycle()
+    val preferenceFailed by preferencesViewModel.writeFailed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { viewModel.select(it) }
     var chooseInstalledApp by rememberSaveable { mutableStateOf(false) }
 
     if (chooseInstalledApp) {
-        InstalledAppPicker(onDismiss = { chooseInstalledApp = false }) { app ->
+        InstalledAppPicker(
+            showSystemApps = preferences.showSystemApps,
+            onShowSystemApps = preferencesViewModel::setShowSystemApps,
+            onDismiss = { chooseInstalledApp = false },
+        ) { app ->
             chooseInstalledApp = false
             viewModel.selectInstalledApp(app)
         }
@@ -253,7 +288,9 @@ private fun InputScreen(
             }
             JobStatus(jobs, viewModel::cancelDecompilation, onViewSources)
             TextButton(onClick = onHistory) { Text(stringResource(R.string.legacy_history)) }
+            AppearanceAction(preferences.theme, preferencesViewModel::setTheme)
             ProAction()
+            if (preferenceFailed) Text(stringResource(R.string.preferences_save_failed))
         }
     }
 }

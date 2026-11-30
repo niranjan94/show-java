@@ -1,6 +1,7 @@
 package com.njlabs.showjava.storage
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
@@ -8,7 +9,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.Collator
 
-internal data class InstalledApp(val packageName: String, val label: String)
+internal data class InstalledApp(val packageName: String, val label: String, val isSystem: Boolean)
 
 @Suppress("DEPRECATION")
 internal suspend fun PackageManager.launchableApps(): List<InstalledApp> = withContext(Dispatchers.IO) {
@@ -22,7 +23,13 @@ internal suspend fun PackageManager.launchableApps(): List<InstalledApp> = withC
     activities.asSequence()
         .map { it.activityInfo.applicationInfo }
         .distinctBy { it.packageName }
-        .map { app -> InstalledApp(app.packageName, app.loadLabel(this@launchableApps).toString().take(160)) }
+        .map { app ->
+            InstalledApp(
+                app.packageName,
+                app.loadLabel(this@launchableApps).toString().take(160),
+                app.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+            )
+        }
         .sortedWith { first, second ->
             collator.compare(first.label, second.label).takeIf { it != 0 }
                 ?: first.packageName.compareTo(second.packageName)
