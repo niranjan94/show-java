@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Show Java</string>
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="privacy_policy_unavailable">Unable to open the privacy policy.</string>
+    <string name="privacy_policy_close">Close</string>
     <string name="input_choose">Choose a file</string>
     <string name="input_formats">APK, JAR, DEX, or legacy ODEX</string>
     <string name="input_loading">Checking for a saved file…</string>

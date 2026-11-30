@@ -351,6 +351,7 @@ private fun InputScreen(
             TextButton(onClick = onHistory) { Text(stringResource(R.string.result_history)) }
             TextButton(onClick = onLegacyHistory) { Text(stringResource(R.string.legacy_history)) }
             AppearanceAction(preferences.theme, preferencesViewModel::setTheme)
+            PrivacyPolicyAction()
             if (preferenceFailed) Text(stringResource(R.string.preferences_save_failed))
         }
     }

@@ -1,0 +1,15 @@
+Show Java open-source notices
+
+Show Java is distributed under the GNU General Public License, version 3 or later. See Show-Java-GPL-3.0.txt. The project repository is https://github.com/niranjan94/show-java.
+
+CFR 0.152 is distributed under the MIT License. Its copyright and license are in META-INF/LICENSE-cfr.txt. Source is available at https://github.com/leibnitz27/cfr/tree/0.152.
+
+JADX 1.5.6 is distributed under the Apache License 2.0. See JADX-Apache-2.0.txt and JADX-NOTICE.txt. Source is available at https://github.com/skylot/jadx/tree/v1.5.6.
+
+Vineflower 1.12.0 is distributed under the Apache License 2.0. Its license and attribution are in META-INF/LICENSE-vineflower.txt and META-INF/NOTICE-vineflower.txt. Source is available at https://github.com/Vineflower/vineflower/tree/1.12.0. Show Java's corresponding source contains the Android build adaptations.
+
+SLF4J API 2.0.18 is distributed under the MIT License. See SLF4J.txt. The project is at https://www.slf4j.org/.
+
+Desugar JDK Libraries 2.1.5 is distributed under the GNU General Public License, version 2, with the Classpath Exception. See Desugar-JDK-Libs-2.1.5.txt, Desugar-JDK-Libs-Additional-License-Info.txt, and Desugar-JDK-Libs-Assembly-Exception.txt. Its release source is available at https://github.com/google/desugar_jdk_libs/tree/73170c345e6a762fc6a1f0301bb15218850023ef.
+
+AndroidX libraries, Gson, the Kotlin standard library, kotlinx.coroutines, and kotlinx.serialization are distributed under the Apache License 2.0. A copy of the license is in JADX-Apache-2.0.txt. AndroidX also includes a separate protobuf notice in META-INF/androidx/datastore/datastore-preferences-external-protobuf/LICENSE.txt.
