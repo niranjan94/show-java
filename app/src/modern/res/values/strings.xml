@@ -12,15 +12,19 @@
     <string name="input_unreadable">Unable to open the selected file.</string>
     <string name="input_io_error">Unable to read or save the file. Check the file and available storage, then try again.</string>
     <string name="input_picker_unavailable">The system file picker is unavailable.</string>
-    <string name="job_start">Decompile JAR with CFR</string>
+    <string name="engine_selection">Decompiler</string>
+    <string name="engine_cfr" translatable="false">CFR</string>
+    <string name="engine_jadx" translatable="false">JADX</string>
+    <string name="engine_vineflower" translatable="false">Vineflower</string>
+    <string name="job_start">Decompile with %1$s</string>
     <string name="job_cancel">Cancel decompilation</string>
-    <string name="job_jar_only">Decompilation is currently available for JAR files.</string>
-    <string name="job_preparing">Preparing the JAR…</string>
+    <string name="job_odex_unsupported">Legacy ODEX decompilation is currently unsupported.</string>
+    <string name="job_preparing">Preparing the file…</string>
     <string name="job_queued">Starting decompilation of %1$s…</string>
-    <string name="job_running">Decompiling %1$s with CFR…</string>
+    <string name="job_running">Decompiling %1$s with %2$s…</string>
     <string name="job_cancelling">Cancelling decompilation of %1$s…</string>
     <string name="job_succeeded">Decompiled %1$s.</string>
-    <string name="job_failed">CFR could not decompile %1$s. Check the JAR and available storage, then try again.</string>
+    <string name="job_failed">%2$s could not decompile %1$s. Check the file and available storage, then try again.</string>
     <string name="job_start_failed">Could not start decompiling %1$s. Open the app and try again.</string>
     <string name="job_cancelled">Decompilation of %1$s was cancelled.</string>
     <string name="job_interrupted">Decompilation of %1$s was interrupted. Start it again to retry.</string>
@@ -28,7 +32,7 @@
     <string name="job_action_failed">Unable to update the decompilation job. Check available storage and try again.</string>
     <string name="job_last_result">Last completed result · %1$s</string>
     <string name="job_notification_channel">Decompilation jobs</string>
-    <string name="job_notification_working">Decompiling a JAR offline</string>
+    <string name="job_notification_working">Decompiling Java source offline</string>
     <plurals name="job_source_count">
         <item quantity="one">%1$d Java source file</item>
         <item quantity="other">%1$d Java source files</item>

@@ -17,13 +17,19 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -36,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -48,9 +55,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.njlabs.showjava.jobs.DecompileJobStore
 import com.njlabs.showjava.jobs.DecompileService
+import com.njlabs.showjava.jobs.JobEngine
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobSnapshot
-import com.njlabs.showjava.storage.InputFormat
 import com.njlabs.showjava.storage.InputImportException
 import com.njlabs.showjava.storage.STAGED_INPUT_LIMIT_BYTES
 import com.njlabs.showjava.storage.StagedInput
@@ -138,18 +145,51 @@ private fun InputScreen(viewModel: InputViewModel) {
                 }
             }
             state.input?.let { input ->
-                if (input.format == InputFormat.JAR) {
+                val engine = state.engine
+                if (engine != null) {
+                    val enabled = !state.busy && jobs.available && !jobs.busy && jobs.snapshot.job?.phase?.isActive != true
+                    val engines = JobEngine.entries.filter { it.supports(input.format) }
+                    if (engines.size > 1) {
+                        EngineSelection(engines, engine, enabled, viewModel::selectEngine)
+                    }
                     Button(
-                        enabled = !state.busy && jobs.available && !jobs.busy && jobs.snapshot.job?.phase?.isActive != true,
+                        enabled = enabled,
                         onClick = viewModel::startDecompilation,
                     ) {
-                        Text(stringResource(R.string.job_start))
+                        Text(stringResource(R.string.job_start, stringResource(engine.label)))
                     }
                 } else {
-                    Text(stringResource(R.string.job_jar_only), textAlign = TextAlign.Center)
+                    Text(stringResource(R.string.job_odex_unsupported), textAlign = TextAlign.Center)
                 }
             }
             JobStatus(jobs, viewModel::cancelDecompilation)
+        }
+    }
+}
+
+@Composable
+private fun EngineSelection(
+    engines: List<JobEngine>,
+    selected: JobEngine,
+    enabled: Boolean,
+    select: (JobEngine) -> Unit,
+) {
+    Column(Modifier.selectableGroup()) {
+        Text(stringResource(R.string.engine_selection), style = MaterialTheme.typography.titleSmall)
+        for (engine in engines) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                    selected = engine == selected,
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    onClick = { select(engine) },
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = engine == selected, onClick = null, enabled = enabled)
+                Text(stringResource(engine.label))
+            }
         }
     }
 }
@@ -165,17 +205,19 @@ private fun JobStatus(jobs: JobUiState, cancel: () -> Unit) {
         if (jobs.loaded && !jobs.available) Text(stringResource(R.string.job_state_unavailable))
         if (jobs.actionFailed) Text(stringResource(R.string.job_action_failed))
         if (job != null && jobs.available && !jobs.preparing) {
+            val inputName = job.inputName
+            val engine = stringResource(job.engine.label)
             val message = when (job.phase) {
-                JobPhase.QUEUED -> R.string.job_queued
-                JobPhase.RUNNING -> R.string.job_running
-                JobPhase.CANCELLING -> R.string.job_cancelling
-                JobPhase.SUCCEEDED -> R.string.job_succeeded
-                JobPhase.FAILED -> R.string.job_failed
-                JobPhase.START_FAILED -> R.string.job_start_failed
-                JobPhase.CANCELLED -> R.string.job_cancelled
-                JobPhase.INTERRUPTED -> R.string.job_interrupted
+                JobPhase.QUEUED -> stringResource(R.string.job_queued, inputName)
+                JobPhase.RUNNING -> stringResource(R.string.job_running, inputName, engine)
+                JobPhase.CANCELLING -> stringResource(R.string.job_cancelling, inputName)
+                JobPhase.SUCCEEDED -> stringResource(R.string.job_succeeded, inputName)
+                JobPhase.FAILED -> stringResource(R.string.job_failed, inputName, engine)
+                JobPhase.START_FAILED -> stringResource(R.string.job_start_failed, inputName)
+                JobPhase.CANCELLED -> stringResource(R.string.job_cancelled, inputName)
+                JobPhase.INTERRUPTED -> stringResource(R.string.job_interrupted, inputName)
             }
-            Text(stringResource(message, job.inputName), textAlign = TextAlign.Center)
+            Text(message, textAlign = TextAlign.Center)
         }
     }
     if (job != null && jobs.available && (job.phase == JobPhase.QUEUED || job.phase == JobPhase.RUNNING)) {
@@ -196,6 +238,7 @@ private fun JobStatus(jobs: JobUiState, cancel: () -> Unit) {
 
 internal data class InputUiState(
     val input: StagedInput? = null,
+    val engine: JobEngine? = null,
     val busy: Boolean = false,
     @StringRes val message: Int? = null,
 )
@@ -236,11 +279,21 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         mutableState.value = state.value.copy(message = R.string.input_picker_unavailable)
     }
 
+    fun selectEngine(engine: JobEngine) {
+        val current = state.value
+        val input = current.input ?: return
+        if (!current.busy && !jobs.value.busy && engine.supports(input.format)) {
+            mutableState.value = current.copy(engine = engine)
+        }
+    }
+
     fun startDecompilation() {
-        val input = state.value.input?.takeIf { it.format == InputFormat.JAR } ?: return
-        if (state.value.busy || copyJob?.isActive == true || jobs.value.snapshot.job?.phase?.isActive == true) return
+        val current = state.value
+        val input = current.input ?: return
+        val engine = current.engine ?: return
+        if (current.busy || copyJob?.isActive == true || jobs.value.snapshot.job?.phase?.isActive == true) return
         updateJob(preparing = true) {
-            val id = jobStore.enqueue(input) ?: return@updateJob
+            val id = jobStore.enqueue(input, engine) ?: return@updateJob
             try {
                 DecompileService.start(getApplication(), id)
             } catch (_: RuntimeException) {
@@ -293,7 +346,9 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         val previous = state.value.copy(message = null)
         mutableState.value = previous.copy(busy = true, message = progress)
         mutableState.value = try {
-            InputUiState(input = operation())
+            val input = operation()
+            val engine = input?.let { staged -> JobEngine.entries.firstOrNull { it.supports(staged.format) } }
+            InputUiState(input = input, engine = engine)
         } catch (_: OperationCanceledException) {
             previous
         } catch (error: InputImportException) {

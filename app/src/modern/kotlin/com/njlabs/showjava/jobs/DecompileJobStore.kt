@@ -2,6 +2,13 @@ package com.njlabs.showjava.jobs
 
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.StringRes
+import com.njlabs.showjava.R
+import com.njlabs.showjava.decompiler.CfrEngine
+import com.njlabs.showjava.decompiler.DecompilerEngine
+import com.njlabs.showjava.decompiler.JadxEngine
+import com.njlabs.showjava.decompiler.VineflowerEngine
+import com.njlabs.showjava.storage.InputFormat
 import com.njlabs.showjava.storage.STAGED_INPUT_LIMIT_BYTES
 import com.njlabs.showjava.storage.StagedInput
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +28,23 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
+import com.njlabs.showjava.decompiler.InputFormat as EngineInputFormat
+
+internal enum class JobEngine(@StringRes val label: Int, val adapter: DecompilerEngine) {
+    CFR(R.string.engine_cfr, CfrEngine),
+    JADX(R.string.engine_jadx, JadxEngine),
+    VINEFLOWER(R.string.engine_vineflower, VineflowerEngine);
+
+    fun supports(format: InputFormat): Boolean = format.engineFormat in adapter.supportedFormats
+}
+
+internal val InputFormat.engineFormat: EngineInputFormat?
+    get() = when (this) {
+        InputFormat.APK -> EngineInputFormat.APK
+        InputFormat.JAR -> EngineInputFormat.JAR
+        InputFormat.DEX -> EngineInputFormat.DEX
+        InputFormat.ODEX -> null
+    }
 
 internal enum class JobPhase {
     QUEUED, RUNNING, CANCELLING, SUCCEEDED, FAILED, START_FAILED, CANCELLED, INTERRUPTED;
@@ -31,9 +55,15 @@ internal enum class JobPhase {
 internal data class DecompileJob(
     val id: UUID,
     val inputName: String,
+    val inputFormat: InputFormat,
+    val engine: JobEngine,
     val phase: JobPhase,
     val queuedAt: Long,
-)
+) {
+    init {
+        require(engine.supports(inputFormat)) { "Unsupported input format for ${engine.name}: $inputFormat" }
+    }
+}
 
 internal data class DecompileResult(
     val id: UUID,
@@ -47,7 +77,8 @@ internal data class JobSnapshot(val job: DecompileJob? = null, val result: Decom
 internal class DecompileJobStore(private val root: File) {
     fun snapshot(): JobSnapshot = access { recover(read()) }
 
-    suspend fun enqueue(input: StagedInput): UUID? = withContext(Dispatchers.IO) {
+    suspend fun enqueue(input: StagedInput, engine: JobEngine): UUID? = withContext(Dispatchers.IO) {
+        require(engine.supports(input.format)) { "Unsupported input format for ${engine.name}: ${input.format}" }
         val context = currentCoroutineContext()
         access {
             val previous = recover(read())
@@ -59,9 +90,11 @@ internal class DecompileJobStore(private val root: File) {
             Files.createDirectory(directory.toPath())
             var saved = false
             try {
-                retainInput(input, directory.resolve(INPUT), context)
+                retainInput(input, directory.resolve(input.format.retainedFileName), context)
                 context.ensureActive()
-                val job = DecompileJob(id, input.displayName, JobPhase.QUEUED, SystemClock.elapsedRealtime())
+                val job = DecompileJob(
+                    id, input.displayName, input.format, engine, JobPhase.QUEUED, SystemClock.elapsedRealtime(),
+                )
                 write(previous.copy(job = job))
                 saved = true
                 id
@@ -91,31 +124,32 @@ internal class DecompileJobStore(private val root: File) {
         jobDirectory(id).deleteRecursively()
     }
 
-    fun run(id: UUID, decompile: (File, File, File) -> Int) {
+    fun run(id: UUID, decompile: (DecompileJob, File, File, File) -> Int) {
         RandomAccessFile(root.resolve(WORKER_LOCK), "rw").use { lease ->
-            val lock = access {
+            val (job, lock) = access {
                 val state = read()
-                val job = state.job?.takeIf { it.id == id && it.phase == JobPhase.QUEUED } ?: return@access null
+                val job = state.job?.takeIf { it.id == id && it.phase == JobPhase.QUEUED }
+                    ?.copy(phase = JobPhase.RUNNING) ?: return@access null
                 val acquired = lease.channel.tryLock() ?: return@access null
-                write(state.copy(job = job.copy(phase = JobPhase.RUNNING)))
-                acquired
+                write(state.copy(job = job))
+                job to acquired
             } ?: return
 
             lock.use {
                 val directory = jobDirectory(id)
-                val input = directory.resolve(INPUT)
+                val input = directory.resolve(job.inputFormat.retainedFileName)
                 val sources = directory.resolve(PENDING_SOURCES)
                 val work = directory.resolve("work")
                 val summary = try {
                     Files.createDirectory(sources.toPath())
                     Files.createDirectory(work.toPath())
-                    val expectedCount = decompile(input, sources, work)
+                    val expectedCount = decompile(job, input, sources, work)
                     validateSources(sources, expectedCount)
                 } catch (error: IOException) {
-                    Log.w("DecompileJobStore", "Could not decompile JAR", error)
+                    Log.w("DecompileJobStore", "Could not decompile ${job.inputFormat} with ${job.engine.name}", error)
                     null
                 } catch (error: RuntimeException) {
-                    Log.w("DecompileJobStore", "Could not decompile JAR", error)
+                    Log.w("DecompileJobStore", "Could not decompile ${job.inputFormat} with ${job.engine.name}", error)
                     null
                 } finally {
                     input.delete()
@@ -124,8 +158,8 @@ internal class DecompileJobStore(private val root: File) {
 
                 access {
                     val state = read()
-                    val job = checkNotNull(state.job?.takeIf { it.id == id })
-                    val result = if (job.phase == JobPhase.RUNNING && summary != null) {
+                    val current = checkNotNull(state.job?.takeIf { it.id == id })
+                    val result = if (current.phase == JobPhase.RUNNING && summary != null) {
                         try {
                             Files.move(sources.toPath(), directory.resolve("sources").toPath(), ATOMIC_MOVE)
                             DecompileResult(id, job.inputName, summary.fileCount, summary.preview)
@@ -136,11 +170,11 @@ internal class DecompileJobStore(private val root: File) {
                         null
                     }
                     val phase = when {
-                        job.phase == JobPhase.CANCELLING -> JobPhase.CANCELLED
+                        current.phase == JobPhase.CANCELLING -> JobPhase.CANCELLED
                         result != null -> JobPhase.SUCCEEDED
                         else -> JobPhase.FAILED
                     }
-                    write(JobSnapshot(job.copy(phase = phase), result ?: state.result))
+                    write(JobSnapshot(current.copy(phase = phase), result ?: state.result))
                 }
                 sources.deleteRecursively()
             }
@@ -175,6 +209,8 @@ internal class DecompileJobStore(private val root: File) {
     }
 
     private fun jobDirectory(id: UUID): File = root.resolve(id.toString())
+
+    private val InputFormat.retainedFileName: String get() = "input.$extension"
 
     private fun prune(keep: UUID?) {
         Files.newDirectoryStream(root.toPath()).use { entries ->
@@ -249,9 +285,14 @@ internal class DecompileJobStore(private val root: File) {
     private fun read(): JobSnapshot = try {
         val json = JSONObject(Files.newBufferedReader(root.resolve("state.json").toPath()).use { it.readText() })
         val job = json.optJSONObject("job")?.let {
+            val legacy = !it.has("inputFormat") && !it.has("engine")
             DecompileJob(
-                UUID.fromString(it.getString("id")), it.getString("inputName"),
-                JobPhase.valueOf(it.getString("phase")), it.getLong("queuedAt"),
+                id = UUID.fromString(it.getString("id")),
+                inputName = it.getString("inputName"),
+                inputFormat = if (legacy) InputFormat.JAR else InputFormat.valueOf(it.getString("inputFormat")),
+                engine = if (legacy) JobEngine.CFR else JobEngine.valueOf(it.getString("engine")),
+                phase = JobPhase.valueOf(it.getString("phase")),
+                queuedAt = it.getLong("queuedAt"),
             )
         }
         val result = json.optJSONObject("result")?.let {
@@ -274,6 +315,7 @@ internal class DecompileJobStore(private val root: File) {
         val json = JSONObject()
         state.job?.let { job ->
             json.put("job", JSONObject().put("id", job.id.toString()).put("inputName", job.inputName)
+                .put("inputFormat", job.inputFormat.name).put("engine", job.engine.name)
                 .put("phase", job.phase.name).put("queuedAt", job.queuedAt))
         }
         state.result?.let { result ->
@@ -290,7 +332,6 @@ internal class DecompileJobStore(private val root: File) {
 
     private companion object {
         const val WORKER_LOCK = "worker.lock"
-        const val INPUT = "input.jar"
         const val PENDING_SOURCES = "sources.part"
         const val START_TIMEOUT_MS = 30_000L
         const val PREVIEW_LIMIT = 8

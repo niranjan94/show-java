@@ -13,9 +13,7 @@ import android.os.Process
 import android.util.Log
 import com.njlabs.showjava.MainActivity
 import com.njlabs.showjava.R
-import com.njlabs.showjava.decompiler.CfrEngine
 import com.njlabs.showjava.decompiler.DecompilerRequest
-import com.njlabs.showjava.decompiler.InputFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,7 +54,7 @@ internal class DecompileService : Service() {
                 while (true) {
                     delay(CANCEL_POLL_MS)
                     try {
-                        // CFR is synchronous and can ignore interrupts. This process owns only decompilation.
+                        // Synchronous decompilers can ignore interrupts, so cancellation stops the worker process.
                         store.killIfCancelling(id, ::killWorker)
                     } catch (error: IOException) {
                         Log.w(TAG, "Could not check cancellation", error)
@@ -64,9 +62,12 @@ internal class DecompileService : Service() {
                 }
             }
             try {
-                store.run(id) { input, sources, work ->
+                store.run(id) { job, input, sources, work ->
+                    val engine = job.engine.adapter
+                    val format = checkNotNull(job.inputFormat.engineFormat)
                     Log.i(TAG, "ART heap ceiling: ${Runtime.getRuntime().maxMemory()} bytes")
-                    CfrEngine.decompile(DecompilerRequest(input, InputFormat.JAR, sources, work))
+                    Log.i(TAG, "Decompiling $format with ${job.engine.name} ${engine.version}")
+                    engine.decompile(DecompilerRequest(input, format, sources, work))
                 }
             } finally {
                 cancellation.cancel()
