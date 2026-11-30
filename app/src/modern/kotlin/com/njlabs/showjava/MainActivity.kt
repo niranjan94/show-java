@@ -10,7 +10,6 @@ import android.os.OperationCanceledException
 import android.os.Process
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,11 +61,19 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
 import com.njlabs.showjava.commerce.ProAction
 import com.njlabs.showjava.commerce.ReconcileProPurchases
 import com.njlabs.showjava.jobs.DecompileJobStore
@@ -107,6 +115,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import java.io.IOException
 import java.util.UUID
 
@@ -166,7 +175,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class HistoryPage { MODERN, LEGACY }
+@Serializable
+private data object Home : NavKey
+
+@Serializable
+private data object ModernHistory : NavKey
+
+@Serializable
+private data object LegacyHistory : NavKey
+
+@Serializable
+private data class OpenedResult(val id: String) : NavKey
 
 @Composable
 private fun ShowJavaScreen(
@@ -174,34 +193,71 @@ private fun ShowJavaScreen(
     preferencesViewModel: PreferencesViewModel,
     historyViewModel: () -> LegacyHistoryViewModel,
 ) {
-    val opened by viewModel.openedResult.collectAsStateWithLifecycle()
-    var historyPage by rememberSaveable { mutableStateOf<HistoryPage?>(null) }
+    val activityViewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
+    val backStack = rememberNavBackStack(Home)
     val inputScroll = rememberScrollState()
     val historyScroll = rememberLazyListState()
-    when (val result = opened) {
-        is ResultSelection.Opened -> ResultScreen(result.value, onBack = viewModel::closeResult)
-        ResultSelection.Loading, ResultSelection.Unavailable -> {
-            BackHandler(onBack = viewModel::closeResult)
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                TextButton(onClick = viewModel::closeResult) { Text(stringResource(R.string.result_back)) }
-                Text(
-                    stringResource(
-                        if (result == ResultSelection.Loading) R.string.result_loading else R.string.result_unavailable,
-                    ),
-                    modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+
+    fun push(from: NavKey, destination: NavKey) {
+        if (backStack.last() == from) backStack.add(destination)
+    }
+
+    fun pop(from: NavKey) {
+        if (backStack.size > 1 && backStack.last() == from) backStack.removeLastOrNull()
+    }
+
+    val current = backStack.last()
+    NavDisplay(
+        backStack = backStack,
+        onBack = { pop(current) },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
+        entryProvider = entryProvider {
+            entry<Home> {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides activityViewModelStoreOwner) {
+                    InputScreen(
+                        viewModel, preferencesViewModel, inputScroll,
+                        onViewSources = { push(Home, OpenedResult(it.toString())) },
+                        onHistory = { push(Home, ModernHistory) },
+                        onLegacyHistory = { push(Home, LegacyHistory) },
+                    )
+                }
+            }
+            entry<ModernHistory> {
+                val jobs by viewModel.jobs.collectAsStateWithLifecycle()
+                val scroll = if (jobs.loaded) historyScroll else rememberLazyListState()
+                ResultHistoryScreen(
+                    jobs, scroll,
+                    onOpen = { push(ModernHistory, OpenedResult(it.toString())) },
+                    onDelete = viewModel::deleteResult,
+                    onBack = { pop(ModernHistory) },
                 )
             }
-        }
-        null -> when (historyPage) {
-            HistoryPage.MODERN -> {
-                val jobs by viewModel.jobs.collectAsStateWithLifecycle()
-                ResultHistoryScreen(jobs, historyScroll, viewModel::openResult, viewModel::deleteResult) { historyPage = null }
+            entry<LegacyHistory> {
+                LegacyHistoryScreen(historyViewModel(), onBack = { pop(LegacyHistory) })
             }
-            HistoryPage.LEGACY -> LegacyHistoryScreen(historyViewModel(), onBack = { historyPage = null })
-            null -> InputScreen(
-                viewModel, preferencesViewModel, inputScroll, viewModel::openResult,
-                onHistory = { historyPage = HistoryPage.MODERN },
-                onLegacyHistory = { historyPage = HistoryPage.LEGACY },
+            entry<OpenedResult> { route ->
+                val resultViewModel = viewModel { ResultViewModel(UUID.fromString(route.id), viewModel::acquireResult) }
+                val result by resultViewModel.selection.collectAsStateWithLifecycle()
+                OpenedResultScreen(result, onBack = { pop(route) })
+            }
+        },
+    )
+}
+
+@Composable
+private fun OpenedResultScreen(selection: ResultSelection, onBack: () -> Unit) {
+    when (selection) {
+        is ResultSelection.Opened -> ResultScreen(selection.value, onBack)
+        ResultSelection.Loading, ResultSelection.Unavailable -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            TextButton(onClick = onBack) { Text(stringResource(R.string.result_back)) }
+            Text(
+                stringResource(
+                    if (selection == ResultSelection.Loading) R.string.result_loading else R.string.result_unavailable,
+                ),
+                modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
     }
@@ -396,60 +452,50 @@ internal data class JobUiState(
     @StringRes val actionMessage: Int? = null,
 )
 
-internal sealed interface ResultSelection {
+private sealed interface ResultSelection {
     data object Loading : ResultSelection
     data object Unavailable : ResultSelection
     data class Opened(val value: DecompileResult) : ResultSelection
 }
 
-internal class InputViewModel(application: Application, private val savedState: SavedStateHandle) : AndroidViewModel(application) {
-    private val store = StagedInputStore({ application.noBackupFilesDir.resolve("staged-input") })
-    private val jobStore by lazy { DecompileJobStore(application.noBackupFilesDir.resolve(DecompileService.JOBS_DIRECTORY)) }
-    private val jobReads = Mutex()
-    private val mutableState = MutableStateFlow(InputUiState())
-    private val mutableJobs = MutableStateFlow(JobUiState())
-    private val mutableOpenedResult = MutableStateFlow<ResultSelection?>(null)
-    val state = mutableState.asStateFlow()
-    val jobs = mutableJobs.asStateFlow()
-    val openedResult = mutableOpenedResult.asStateFlow()
-    private val restoreJob = viewModelScope.launch {
-        updateInput(R.string.input_loading) { store.load() }
-    }
-    private var copyJob: Job? = null
-    private var pendingDocument: (() -> InputDocument)? = null
-    private var openResultJob: Job? = null
+private class ResultViewModel(id: UUID, acquireResult: (UUID) -> OpenResult?) : ViewModel() {
+    private val mutableSelection = MutableStateFlow<ResultSelection>(ResultSelection.Loading)
+    val selection = mutableSelection.asStateFlow()
 
     init {
-        savedState.get<String>(OPEN_RESULT_ID)?.let { openResult(UUID.fromString(it)) }
-    }
-
-    fun openResult(id: UUID) {
-        openResultJob?.cancel()
-        savedState[OPEN_RESULT_ID] = id.toString()
-        mutableOpenedResult.value = ResultSelection.Loading
-        openResultJob = viewModelScope.launch {
+        viewModelScope.launch {
             var lease: OpenResult? = null
             try {
-                withContext(Dispatchers.IO) { lease = jobStore.openResult(id) }
+                withContext(Dispatchers.IO) { lease = acquireResult(id) }
                 val result = lease?.result
-                mutableOpenedResult.value = if (result == null) ResultSelection.Unavailable else ResultSelection.Opened(result)
+                mutableSelection.value = if (result == null) ResultSelection.Unavailable else ResultSelection.Opened(result)
                 if (result != null) awaitCancellation()
             } catch (_: IOException) {
-                if (isActive) mutableOpenedResult.value = ResultSelection.Unavailable
+                if (isActive) mutableSelection.value = ResultSelection.Unavailable
             } catch (_: SecurityException) {
-                if (isActive) mutableOpenedResult.value = ResultSelection.Unavailable
+                if (isActive) mutableSelection.value = ResultSelection.Unavailable
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { lease?.close() }
             }
         }
     }
+}
 
-    fun closeResult() {
-        savedState.remove<String>(OPEN_RESULT_ID)
-        openResultJob?.cancel()
-        openResultJob = null
-        mutableOpenedResult.value = null
+internal class InputViewModel(application: Application) : AndroidViewModel(application) {
+    private val store = StagedInputStore({ application.noBackupFilesDir.resolve("staged-input") })
+    private val jobStore by lazy { DecompileJobStore(application.noBackupFilesDir.resolve(DecompileService.JOBS_DIRECTORY)) }
+    private val jobReads = Mutex()
+    private val mutableState = MutableStateFlow(InputUiState())
+    private val mutableJobs = MutableStateFlow(JobUiState())
+    val state = mutableState.asStateFlow()
+    val jobs = mutableJobs.asStateFlow()
+    private val restoreJob = viewModelScope.launch {
+        updateInput(R.string.input_loading) { store.load() }
     }
+    private var copyJob: Job? = null
+    private var pendingDocument: (() -> InputDocument)? = null
+
+    fun acquireResult(id: UUID): OpenResult? = jobStore.openResult(id)
 
     fun deleteResult(id: UUID) = updateJob(errorMessage = R.string.history_delete_failed) {
         val outcome = withContext(Dispatchers.IO) { jobStore.deleteResult(id) }
@@ -582,9 +628,5 @@ internal class InputViewModel(application: Application, private val savedState: 
         } catch (_: SecurityException) {
             previous.copy(message = R.string.input_unreadable)
         }
-    }
-
-    private companion object {
-        const val OPEN_RESULT_ID = "open-result-id"
     }
 }
