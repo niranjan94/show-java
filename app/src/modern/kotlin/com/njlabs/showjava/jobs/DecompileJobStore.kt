@@ -18,14 +18,20 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.io.UncheckedIOException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.WRITE
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 import com.njlabs.showjava.decompiler.InputFormat as EngineInputFormat
@@ -69,13 +75,74 @@ internal data class DecompileResult(
     val id: UUID,
     val inputName: String,
     val fileCount: Int,
-    val preview: List<String>,
+    val sourceBytes: Long?,
+    val completedAt: Long?,
+    val engine: JobEngine?,
 )
 
-internal data class JobSnapshot(val job: DecompileJob? = null, val result: DecompileResult? = null)
+internal data class JobSnapshot(val job: DecompileJob? = null, val results: List<DecompileResult> = emptyList()) {
+    val result: DecompileResult? get() = results.firstOrNull()
+}
+
+internal const val RESULT_HISTORY_LIMIT = 10
+internal const val OLDER_RESULTS_LIMIT_BYTES = 256L * 1024 * 1024
+
+internal enum class DeleteResultOutcome { DELETED, MISSING, IN_USE }
+
+internal class OpenResult(val result: DecompileResult, private val release: () -> Unit) : Closeable {
+    override fun close() = release()
+}
 
 internal class DecompileJobStore(private val root: File) {
-    fun snapshot(): JobSnapshot = access { recover(read()) }
+    private var swept = false
+
+    fun snapshot(): JobSnapshot = access {
+        val state = recover(read())
+        val retained = trimHistory(state.results)
+        val snapshot = if (retained == state.results) state else saveResults(state, retained)
+        if (!swept) {
+            removeOrphans(snapshot)
+            swept = true
+        }
+        snapshot
+    }
+
+    fun openResult(id: UUID): OpenResult? = access {
+        val result = read().results.firstOrNull { it.id == id } ?: return@access null
+        if (!Files.isDirectory(sourcesDirectory(id).toPath(), NOFOLLOW_LINKS)) return@access null
+        val path = leasePath(id)
+        val lease = resultLeases.getOrPut(path) {
+            val file = RandomAccessFile(path.toFile(), "rw")
+            try {
+                file.channel.tryLock(0, Long.MAX_VALUE, true) ?: throw IOException("Could not retain result")
+                ResultLease(file)
+            } catch (error: Exception) {
+                file.close()
+                throw error
+            }
+        }
+        lease.readers++
+        var closed = false
+        OpenResult(result) {
+            synchronized(processLock) {
+                if (!closed) {
+                    closed = true
+                    if (--lease.readers == 0) {
+                        resultLeases.remove(path)
+                        lease.file.close()
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteResult(id: UUID): DeleteResultOutcome = access {
+        val state = read()
+        if (state.results.none { it.id == id }) return@access DeleteResultOutcome.MISSING
+        if (isResultOpen(id)) return@access DeleteResultOutcome.IN_USE
+        saveResults(state, state.results.filterNot { it.id == id })
+        DeleteResultOutcome.DELETED
+    }
 
     suspend fun enqueue(input: StagedInput, engine: JobEngine): UUID? = withContext(Dispatchers.IO) {
         require(engine.supports(input.format)) { "Unsupported input format for ${engine.name}: ${input.format}" }
@@ -83,7 +150,7 @@ internal class DecompileJobStore(private val root: File) {
         access {
             val previous = recover(read())
             if (previous.job?.phase?.isActive == true) return@access null
-            prune(previous.result?.id)
+            removeOrphans(previous)
 
             val id = UUID.randomUUID()
             val directory = jobDirectory(id)
@@ -140,11 +207,12 @@ internal class DecompileJobStore(private val root: File) {
                 val input = directory.resolve(job.inputFormat.retainedFileName)
                 val sources = directory.resolve(PENDING_SOURCES)
                 val work = directory.resolve("work")
-                val summary = try {
+                val candidate = try {
                     Files.createDirectory(sources.toPath())
                     Files.createDirectory(work.toPath())
-                    val expectedCount = decompile(job, input, sources, work)
-                    validateSources(sources, expectedCount)
+                    val fileCount = decompile(job, input, sources, work)
+                    val sourceBytes = measureSources(sources, fileCount)
+                    DecompileResult(id, job.inputName, fileCount, sourceBytes, System.currentTimeMillis(), job.engine)
                 } catch (error: IOException) {
                     Log.w("DecompileJobStore", "Could not decompile ${job.inputFormat} with ${job.engine.name}", error)
                     null
@@ -159,10 +227,10 @@ internal class DecompileJobStore(private val root: File) {
                 access {
                     val state = read()
                     val current = checkNotNull(state.job?.takeIf { it.id == id })
-                    val result = if (current.phase == JobPhase.RUNNING && summary != null) {
+                    val result = if (current.phase == JobPhase.RUNNING && candidate != null) {
                         try {
-                            Files.move(sources.toPath(), directory.resolve("sources").toPath(), ATOMIC_MOVE)
-                            DecompileResult(id, job.inputName, summary.fileCount, summary.preview)
+                            Files.move(sources.toPath(), sourcesDirectory(id).toPath(), ATOMIC_MOVE)
+                            candidate
                         } catch (_: IOException) {
                             null
                         }
@@ -174,7 +242,12 @@ internal class DecompileJobStore(private val root: File) {
                         result != null -> JobPhase.SUCCEEDED
                         else -> JobPhase.FAILED
                     }
-                    write(JobSnapshot(current.copy(phase = phase), result ?: state.result))
+                    val finished = state.copy(job = current.copy(phase = phase))
+                    if (result == null) {
+                        write(finished)
+                    } else {
+                        saveResults(finished, trimHistory(listOf(result) + state.results.map(::measureOlderResult)))
+                    }
                 }
                 sources.deleteRecursively()
             }
@@ -210,13 +283,62 @@ internal class DecompileJobStore(private val root: File) {
 
     private fun jobDirectory(id: UUID): File = root.resolve(id.toString())
 
+    private fun sourcesDirectory(id: UUID): File = jobDirectory(id).resolve("sources")
+
+    private fun leasePath(id: UUID): Path = jobDirectory(id).resolve("result.lock").toPath().toAbsolutePath().normalize()
+
     private val InputFormat.retainedFileName: String get() = "input.$extension"
 
-    private fun prune(keep: UUID?) {
+    private fun isResultOpen(id: UUID): Boolean {
+        val path = leasePath(id)
+        if (resultLeases.containsKey(path)) return true
+        return try {
+            FileChannel.open(path, WRITE).use { file ->
+                val lock = file.tryLock() ?: return true
+                lock.release()
+                false
+            }
+        } catch (_: NoSuchFileException) {
+            false
+        }
+    }
+
+    private fun trimHistory(results: List<DecompileResult>): List<DecompileResult> {
+        val latest = results.firstOrNull() ?: return results
+        val retained = mutableListOf(latest)
+        var remainingSlots = RESULT_HISTORY_LIMIT - 1
+        var remainingBytes = OLDER_RESULTS_LIMIT_BYTES
+        for (result in results.drop(1)) {
+            val bytes = result.sourceBytes ?: OLDER_RESULTS_LIMIT_BYTES
+            if (remainingSlots > 0 && bytes <= remainingBytes) {
+                retained += result
+                remainingSlots--
+                remainingBytes -= bytes
+            } else if (isResultOpen(result.id)) {
+                retained += result
+            }
+        }
+        return retained
+    }
+
+    private fun saveResults(state: JobSnapshot, results: List<DecompileResult>): JobSnapshot {
+        val snapshot = state.copy(results = results)
+        // The index must stop referencing a result before its sources can be removed.
+        write(snapshot)
+        val retained = results.mapTo(mutableSetOf(), DecompileResult::id)
+        for (result in state.results) {
+            if (result.id !in retained) jobDirectory(result.id).deleteRecursively()
+        }
+        return snapshot
+    }
+
+    private fun removeOrphans(state: JobSnapshot) {
+        val keep = state.results.mapTo(mutableSetOf()) { it.id.toString() }
+        state.job?.takeIf { it.phase.isActive }?.let { keep += it.id.toString() }
         Files.newDirectoryStream(root.toPath()).use { entries ->
             for (path in entries) {
                 val name = path.fileName.toString()
-                if (JOB_DIRECTORY.matches(name) && name != keep?.toString()) path.toFile().deleteRecursively()
+                if (JOB_DIRECTORY.matches(name) && name !in keep) path.toFile().deleteRecursively()
             }
         }
     }
@@ -250,29 +372,33 @@ internal class DecompileJobStore(private val root: File) {
         }
     }
 
-    private data class SourceSummary(val fileCount: Int, val preview: List<String>)
+    private fun measureOlderResult(result: DecompileResult): DecompileResult {
+        if (result.sourceBytes != null) return result
+        return try {
+            result.copy(sourceBytes = measureSources(sourcesDirectory(result.id), result.fileCount))
+        } catch (_: IOException) {
+            result
+        } catch (_: UncheckedIOException) {
+            result
+        }
+    }
 
-    private fun validateSources(directory: File, expectedCount: Int): SourceSummary {
-        val root = directory.toPath()
-        val preview = mutableListOf<String>()
+    private fun measureSources(directory: File, expectedCount: Int): Long {
         var count = 0
-        Files.walk(root).use { paths ->
+        var sourceBytes = 0L
+        Files.walk(directory.toPath()).use { paths ->
             for (path in paths) {
-                if (Files.isDirectory(path, NOFOLLOW_LINKS)) continue
-                if (!Files.isRegularFile(path, NOFOLLOW_LINKS) || !path.fileName.toString().endsWith(".java") ||
-                    Files.size(path) == 0L
-                ) {
+                val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                if (attributes.isDirectory) continue
+                if (!attributes.isRegularFile || !path.fileName.toString().endsWith(".java") || attributes.size() == 0L) {
                     throw IOException("Invalid Java source output")
                 }
+                sourceBytes += attributes.size()
                 count++
-                if (preview.size < PREVIEW_LIMIT) {
-                    val name = root.relativize(path).toString().filterNot { it.category == CharCategory.FORMAT }
-                    preview += if (name.length <= PREVIEW_PATH_LIMIT) name else "…${name.takeLast(PREVIEW_PATH_LIMIT)}"
-                }
             }
         }
         if (count == 0 || count != expectedCount) throw IOException("Java source count mismatch")
-        return SourceSummary(count, preview.sorted())
+        return sourceBytes
     }
 
     private fun <T> access(operation: () -> T): T = synchronized(processLock) {
@@ -295,14 +421,14 @@ internal class DecompileJobStore(private val root: File) {
                 queuedAt = it.getLong("queuedAt"),
             )
         }
-        val result = json.optJSONObject("result")?.let {
-            val preview = it.getJSONArray("preview")
-            DecompileResult(
-                UUID.fromString(it.getString("id")), it.getString("inputName"), it.getInt("fileCount"),
-                List(preview.length()) { index -> preview.getString(index) },
-            )
+        val results = if (json.has("results")) {
+            val entries = json.getJSONArray("results")
+            List(entries.length()) { index -> readResult(entries.getJSONObject(index)) }
+        } else {
+            listOfNotNull(json.optJSONObject("result")?.let(::readResult))
         }
-        JobSnapshot(job, result)
+        require(results.distinctBy(DecompileResult::id).size == results.size)
+        JobSnapshot(job, results)
     } catch (_: NoSuchFileException) {
         JobSnapshot()
     } catch (error: JSONException) {
@@ -311,6 +437,15 @@ internal class DecompileJobStore(private val root: File) {
         throw IOException("Invalid decompilation state", error)
     }
 
+    private fun readResult(json: JSONObject) = DecompileResult(
+        id = UUID.fromString(json.getString("id")),
+        inputName = json.getString("inputName"),
+        fileCount = json.getInt("fileCount"),
+        sourceBytes = if (json.has("sourceBytes")) json.getLong("sourceBytes") else null,
+        completedAt = if (json.has("completedAt")) json.getLong("completedAt") else null,
+        engine = if (json.has("engine")) JobEngine.valueOf(json.getString("engine")) else null,
+    )
+
     private fun write(state: JobSnapshot) {
         val json = JSONObject()
         state.job?.let { job ->
@@ -318,10 +453,11 @@ internal class DecompileJobStore(private val root: File) {
                 .put("inputFormat", job.inputFormat.name).put("engine", job.engine.name)
                 .put("phase", job.phase.name).put("queuedAt", job.queuedAt))
         }
-        state.result?.let { result ->
-            json.put("result", JSONObject().put("id", result.id.toString()).put("inputName", result.inputName)
-                .put("fileCount", result.fileCount).put("preview", JSONArray(result.preview)))
-        }
+        json.put("results", JSONArray(state.results.map { result ->
+            JSONObject().put("id", result.id.toString()).put("inputName", result.inputName)
+                .put("fileCount", result.fileCount).put("sourceBytes", result.sourceBytes)
+                .put("completedAt", result.completedAt).put("engine", result.engine?.name)
+        }))
         val pending = root.resolve("state.part")
         pending.outputStream().use { output ->
             output.write(json.toString().toByteArray())
@@ -330,13 +466,15 @@ internal class DecompileJobStore(private val root: File) {
         Files.move(pending.toPath(), root.resolve("state.json").toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
 
+    private class ResultLease(val file: RandomAccessFile, var readers: Int = 0)
+
     private companion object {
         const val WORKER_LOCK = "worker.lock"
         const val PENDING_SOURCES = "sources.part"
         const val START_TIMEOUT_MS = 30_000L
-        const val PREVIEW_LIMIT = 8
-        const val PREVIEW_PATH_LIMIT = 240
         val JOB_DIRECTORY = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
         val processLock = Any()
+        // Browsing and export share one channel because a JVM cannot take overlapping file locks.
+        val resultLeases = mutableMapOf<Path, ResultLease>()
     }
 }

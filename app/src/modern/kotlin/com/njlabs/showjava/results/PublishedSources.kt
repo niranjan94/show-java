@@ -1,6 +1,7 @@
 package com.njlabs.showjava.results
 
 import com.njlabs.showjava.jobs.DecompileService
+import com.njlabs.showjava.jobs.DecompileJobStore
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
@@ -48,7 +49,7 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
         anchor: String?,
         previousPage: Boolean,
         checkActive: () -> Unit,
-    ): DirectoryPage = openDirectory(relative).use { directory ->
+    ): DirectoryPage = withDirectory(relative) { directory ->
         val entries = TreeMap<String, SourceEntry>()
         for (entry in directory) {
             checkActive()
@@ -75,7 +76,7 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
     }
 
     override fun readSource(relative: String, name: String, page: Long, checkActive: () -> Unit): SourcePage =
-        openDirectory(relative).use { directory ->
+        withDirectory(relative) { directory ->
             checkActive()
             val child = component(name)
             val attributes = directory.getFileAttributeView(child, BasicFileAttributeView::class.java, NOFOLLOW_LINKS)
@@ -90,6 +91,12 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
             if (fileCount != expectedFileCount) throw IOException("Published source count changed")
         }
     }
+
+    fun retain() = DecompileJobStore(noBackupDirectory().resolve(DecompileService.JOBS_DIRECTORY)).openResult(resultId)
+        ?: throw IOException("Published result is unavailable")
+
+    private inline fun <T> withDirectory(relative: String, read: (SecureDirectoryStream<Path>) -> T): T =
+        retain().use { openDirectory(relative).use(read) }
 
     private fun openDirectory(relative: String): SecureDirectoryStream<Path> {
         val segments = listOf(DecompileService.JOBS_DIRECTORY, resultId.toString(), "sources") +

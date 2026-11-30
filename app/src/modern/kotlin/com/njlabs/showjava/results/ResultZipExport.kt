@@ -38,16 +38,18 @@ internal suspend fun exportResultZip(
                 cancellation.throwIfCanceled()
             }
             checkActive()
-            val descriptor = resolver.openFileDescriptor(uri, "wt", cancellation)
-                ?: throw IOException("ZIP destination is unavailable")
-            ZipOutputStream(BufferedOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(descriptor))).use { zip ->
-                sources.writeZip(zip, fileCount, ::checkActive)
+            sources.retain().use {
+                val descriptor = resolver.openFileDescriptor(uri, "wt", cancellation)
+                    ?: throw IOException("ZIP destination is unavailable")
+                ZipOutputStream(BufferedOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(descriptor))).use { zip ->
+                    sources.writeZip(zip, fileCount, ::checkActive)
+                    checkActive()
+                    zip.finish()
+                    zip.flush()
+                    if (descriptor.canDetectErrors()) descriptor.checkError()
+                }
                 checkActive()
-                zip.finish()
-                zip.flush()
-                if (descriptor.canDetectErrors()) descriptor.checkError()
             }
-            checkActive()
         }
         return ZipExportOutcome.SAVED
     } catch (error: CancellationException) {

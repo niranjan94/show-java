@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_history">Result history</string>
+    <plurals name="history_retention">
+        <item quantity="one">Keeps up to %1$d result. Older results share %2$s of source storage. The newest result and results in use are kept even if they exceed these limits.</item>
+        <item quantity="other">Keeps up to %1$d results. Older results share %2$s of source storage. The newest result and results in use are kept even if they exceed these limits.</item>
+    </plurals>
+    <string name="history_loading">Loading results…</string>
+    <string name="history_unavailable">Unable to read saved results.</string>
+    <string name="history_empty">Completed decompilations appear here.</string>
+    <string name="history_delete">Delete</string>
+    <string name="history_delete_title">Delete saved sources?</string>
+    <string name="history_delete_confirm">Delete the saved sources for %1$s from this device?</string>
+    <string name="history_delete_cancel">Cancel</string>
+    <string name="history_delete_failed">Unable to delete the saved result. Try again.</string>
+    <string name="history_result_in_use">Close the sources and wait for any export to finish before deleting this result.</string>
     <string name="result_view_sources">View sources</string>
     <string name="result_back">Back</string>
     <string name="result_loading">Loading sources…</string>
