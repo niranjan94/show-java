@@ -1,10 +1,13 @@
 package com.njlabs.showjava.decompiler
 
+import java.io.FilterOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 
 internal class SourceOutput(request: DecompilerRequest, engine: DecompilerEngine) {
     private val root = request.sourceDirectory.toPath().toAbsolutePath().normalize()
@@ -28,8 +31,6 @@ internal class SourceOutput(request: DecompilerRequest, engine: DecompilerEngine
 
         val byteLimit = minOf(MAX_FILE_BYTES, MAX_TOTAL_BYTES - bytesWritten)
         if (source.length.toLong() > byteLimit) throw IOException("Java source size exceeds $byteLimit remaining bytes")
-        val data = source.toByteArray(Charsets.UTF_8)
-        if (data.size.toLong() > byteLimit) throw IOException("Java source size exceeds $byteLimit remaining bytes")
 
         checkPathSegment(className)
         val packages = if (packageName.isEmpty()) emptyList() else packageName.split('.')
@@ -41,9 +42,27 @@ internal class SourceOutput(request: DecompilerRequest, engine: DecompilerEngine
             outputDirectory = outputDirectory.resolve(segment)
             createPackageDirectory(outputDirectory)
         }
-        Files.write(outputDirectory.resolve("$className.java"), data, CREATE_NEW)
+        val path = outputDirectory.resolve("$className.java")
+        val sink = LimitedSourceStream(Files.newOutputStream(path, CREATE_NEW, WRITE), byteLimit)
+        try {
+            sink.bufferedWriter(Charsets.UTF_8).use { writer ->
+                var offset = 0
+                while (offset < source.length) {
+                    val length = minOf(8 * 1024, source.length - offset)
+                    writer.write(source, offset, length)
+                    offset += length
+                }
+            }
+        } catch (error: IOException) {
+            try {
+                Files.deleteIfExists(path)
+            } catch (cleanup: IOException) {
+                error.addSuppressed(cleanup)
+            }
+            throw error
+        }
         filesWritten++
-        bytesWritten += data.size
+        bytesWritten += sink.bytesWritten
     }
 
     fun finish(): Int {
@@ -65,5 +84,26 @@ internal class SourceOutput(request: DecompilerRequest, engine: DecompilerEngine
         const val MAX_FILES = 100_000
         const val MAX_FILE_BYTES = 16L * 1024 * 1024
         const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
+    }
+}
+
+private class LimitedSourceStream(output: OutputStream, private val limit: Long) : FilterOutputStream(output) {
+    var bytesWritten = 0L
+        private set
+
+    override fun write(value: Int) {
+        checkLength(1)
+        out.write(value)
+        bytesWritten++
+    }
+
+    override fun write(bytes: ByteArray, offset: Int, length: Int) {
+        checkLength(length)
+        out.write(bytes, offset, length)
+        bytesWritten += length
+    }
+
+    private fun checkLength(length: Int) {
+        if (length > limit - bytesWritten) throw IOException("Java source size exceeds $limit remaining bytes")
     }
 }
