@@ -1,0 +1,6 @@
+Vineflower 1.12.0
+https://github.com/Vineflower/vineflower/tree/1.12.0
+
+Vineflower is maintained by the Vineflower Development Team and continues work from Quiltflower, JetBrains' Fernflower, MinecraftForge's ForgeFlower, and FabricMC's Fernflower fork. Upstream credits Stiver as the original creator of Fernflower.
+
+Show Java builds the Apache-2.0-licensed Vineflower core from its published Maven Central sources. The build adapts stream I/O and missing-class handling for Android, omits desktop JVM and nested JAR plugin discovery, and writes each class as its source is rendered. The upstream copyright notices remain in the generated sources.

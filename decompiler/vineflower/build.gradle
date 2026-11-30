@@ -1,0 +1,262 @@
+import org.gradle.api.file.ArchiveOperations
+import org.gradle.api.file.FileSystemOperations
+
+import javax.inject.Inject
+import java.security.MessageDigest
+import java.util.regex.Matcher
+import java.util.regex.Pattern
+
+plugins {
+    id 'java-library'
+}
+
+version = '1.12.0'
+
+configurations {
+    vineflowerSources {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+
+dependencies {
+    vineflowerSources "org.vineflower:vineflower:${version}:sources"
+    compileOnly 'org.jetbrains:annotations:23.0.0'
+}
+
+def prepareVineflowerSources = tasks.register('prepareVineflowerSources', PrepareVineflowerSources) {
+    archive.set(layout.file(configurations.vineflowerSources.elements.map { it.first().asFile }))
+    outputDirectory.set(layout.buildDirectory.dir('generated/sources/vineflower'))
+}
+
+sourceSets.main.java.srcDir(prepareVineflowerSources)
+
+tasks.withType(JavaCompile).configureEach {
+    options.release.set(17)
+    options.encoding = 'UTF-8'
+}
+
+@CacheableTask
+abstract class PrepareVineflowerSources extends DefaultTask {
+    private static final String PACKAGE_PATH = 'org/jetbrains/java/decompiler'
+    private static final String SOURCE_SHA256 = '9ac4120c6afdf83bf0e798f3a28c56040d5e05fd32462681704539a244398da9'
+
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getArchive()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @Inject
+    abstract ArchiveOperations getArchives()
+
+    @Inject
+    abstract FileSystemOperations getFiles()
+
+    @TaskAction
+    void prepare() {
+        File sourceJar = archive.get().asFile
+        String sha256 = MessageDigest.getInstance('SHA-256').digest(sourceJar.bytes).encodeHex().toString()
+        if (sha256 != SOURCE_SHA256) {
+            throw new GradleException("Unexpected Vineflower source archive SHA-256: $sha256")
+        }
+
+        File output = outputDirectory.get().asFile
+        files.sync {
+            from(archives.zipTree(sourceJar)) {
+                include '**/*.java'
+                exclude "$PACKAGE_PATH/util/ClasspathScanner.java",
+                    "$PACKAGE_PATH/util/JrtFinder.java",
+                    "$PACKAGE_PATH/util/ModuleBasedContextSource.java",
+                    "$PACKAGE_PATH/main/plugins/InJarClassLoader.java",
+                    "$PACKAGE_PATH/main/plugins/JarPluginLoader.java",
+                    "$PACKAGE_PATH/main/plugins/JarPluginSource.java"
+            }
+            into output
+        }
+
+        File root = new File(output, PACKAGE_PATH)
+        patchStreams(root)
+        patchDesktopIntegration(root)
+        patchSourceEmission(root)
+    }
+
+    private static void patchStreams(File root) {
+        patch(root, 'main/extern/IContextSource.java', [
+            ('import static java.util.Objects.requireNonNull;'): '''import org.jetbrains.java.decompiler.util.InterpreterUtil;
+
+import static java.util.Objects.requireNonNull;''',
+            ('is.readAllBytes()'): 'InterpreterUtil.readAllBytes(is)',
+        ])
+        patch(root, 'util/InterpreterUtil.java', [
+            ('    in.transferTo(out);'): '''    byte[] buffer = new byte[BUFFER_SIZE];
+    for (int count; (count = in.read(buffer)) != -1; ) {
+      out.write(buffer, 0, count);
+    }
+  }
+
+  public static byte[] readAllBytes(InputStream in) throws IOException {
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    copyStream(in, output);
+    return output.toByteArray();''',
+            ('''    byte[] bytes = stream.readNBytes(length);
+
+    if (bytes.length < length) {
+      throw new IOException("premature end of stream");
+    }'''): '''    if (length < 0) {
+      throw new IllegalArgumentException("length < 0");
+    }
+    byte[] bytes = new byte[length];
+    try {
+      new DataInputStream(stream).readFully(bytes);
+    } catch (EOFException ex) {
+      throw new IOException("premature end of stream", ex);
+    }''',
+        ])
+    }
+
+    private static void patchDesktopIntegration(File root) {
+        patch(root, 'main/Fernflower.java', [
+            ('import org.jetbrains.java.decompiler.main.plugins.JarPluginLoader;\n'): '',
+            ('import org.jetbrains.java.decompiler.util.ClasspathScanner;\n'): '',
+            ('import org.jetbrains.java.decompiler.util.JrtFinder;\n'): '',
+            (~/(?s)\n\n    if \(DecompilerContext.getOption\(IFernflowerPreferences.INCLUDE_ENTIRE_CLASSPATH\)\) \{.*?\n    \}(?=\n  \})/): '',
+        ])
+        patch(root, 'main/Init.java', [
+            ('import org.jetbrains.java.decompiler.main.plugins.JarPluginLoader;\n'): '',
+            ('''
+
+    // Class-load all plugins that potentially could be included in the jar
+    JarPluginLoader.init();'''): '',
+        ])
+        patch(root, 'main/plugins/PluginSources.java', [
+            ('    PLUGIN_SOURCES.add(new JarPluginSource());\n'): '',
+        ])
+        patch(root, 'main/decompiler/ConsoleDecompiler.java', [
+            ('import org.jetbrains.java.decompiler.util.JrtFinder;\n'): '',
+            ('JrtFinder.CURRENT'): '"0"',
+        ])
+        patch(root, 'struct/attr/StructModuleAttribute.java', [
+            ('import org.jetbrains.java.decompiler.code.CodeConstants;\n'): '',
+            ('import java.lang.module.ModuleDescriptor;\n'): '',
+            ('import java.util.EnumSet;\n'): '',
+            ('import java.util.Set;\n'): '',
+            ('import java.util.stream.Collectors;\n'): '',
+            (~/(?s)  public ModuleDescriptor asDescriptor\(\) \{.*?\n  \}\n\n/): '',
+        ])
+        patch(root, 'struct/StructContext.java', [
+            ('import org.jetbrains.java.decompiler.util.DataInputFullStream;\n'): '',
+            ('import java.io.InputStream;\n'): '',
+            (~/(?s)  private static volatile StructClass SENTINEL_CLASS;.*?\n  \}\n/): '''  private static final StructClass SENTINEL_CLASS = StructClass.missingClassSentinel();
+
+  static StructClass getSentinel() {
+    return SENTINEL_CLASS;
+  }
+''',
+        ])
+        patch(root, 'struct/StructClass.java', [
+            ('  public static StructClass create('): '''  static StructClass missingClassSentinel() {
+    return new StructClass(0, Collections.emptyMap(), "<missing>", null, false, 0, 0,
+      new int[0], new String[0], new VBStyleCollection<>(), new VBStyleCollection<>(), null);
+  }
+
+  public static StructClass create(''',
+        ])
+    }
+
+    private static void patchSourceEmission(File root) {
+        patch(root, 'struct/ContextUnit.java', [
+            ('import org.jetbrains.java.decompiler.util.TextBuffer;'): '''import org.jetbrains.java.decompiler.util.InterpreterUtil;
+import org.jetbrains.java.decompiler.util.TextBuffer;''',
+            ('is.readAllBytes()'): 'InterpreterUtil.readAllBytes(is)',
+            ('    ForkJoinPool pool = new ForkJoinPool(threads, namingScheme(), null, true);\n'): '',
+            (~/(?s)    \/\/ pre-process\n.*?    sink.close\(\);/): '''    ForkJoinPool pool = new ForkJoinPool(threads, namingScheme(), null, true);
+    try (sink) {
+      for (final ClassContext classCtx : toDump) {
+        futures.add(pool.submit(() -> {
+          setContext(rootContext);
+          classCtx.ctx = DecompilerContext.getCurrentContext();
+          try {
+            decompiledData.processClass(classCtx.cl);
+          } catch (final Throwable thr) {
+            DecompilerContext.getLogger().writeMessage("Class " + classCtx.cl.qualifiedName + " couldn't be fully decompiled.", thr);
+            classCtx.onError(thr);
+          } finally {
+            DecompilerContext.setCurrentContext(null);
+          }
+        }));
+      }
+
+      // All classes must be processed before rendering can resolve cross-class references.
+      waitForAll(futures);
+      futures.clear();
+
+      for (final ClassContext classCtx : toDump) {
+        final String content;
+        if (classCtx.pendingError != null) {
+          TextBuffer buf = new TextBuffer();
+          ClassWriter.writeException(buf, classCtx.pendingError);
+          content = buf.convertToStringAndAllowDataDiscard();
+        } else {
+          content = await(pool.submit(() -> {
+            DecompilerContext.setCurrentContext(classCtx.ctx);
+            try {
+              String source = decompiledData.getClassContent(classCtx.cl);
+              if (DecompilerContext.getOption(IFernflowerPreferences.BYTECODE_SOURCE_MAPPING)) {
+                classCtx.mapping = DecompilerContext.getBytecodeSourceMapper().getOriginalLinesMapping();
+              }
+              return source;
+            } finally {
+              DecompilerContext.setCurrentContext(null);
+            }
+          }));
+        }
+
+        if (content != null) {
+          sink.acceptClass(classCtx.cl.qualifiedName, classCtx.entryName, content, classCtx.mapping);
+        }
+        classCtx.ctx = null;
+      }
+    } finally {
+      pool.shutdownNow();
+      THREAD_ID.set(0);
+    }''',
+            (~/(?s)  private static void waitForAll\(.*?\n  \}\n/): '''  private static void waitForAll(final List<Future<?>> futures) {
+    for (int i = futures.size() - 1; i >= 0; i--) {
+      await(futures.get(i));
+    }
+  }
+
+  private static <T> T await(Future<T> future) {
+    try {
+      return future.get();
+    } catch (ExecutionException e) {
+      if (e.getCause() instanceof CancelationManager.CanceledException canceled) {
+        throw canceled;
+      }
+      throw new RuntimeException(e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new RuntimeException(e);
+    }
+  }
+''',
+            ('    String classContent;\n'): '',
+        ])
+    }
+
+    private static void patch(File root, String path, Map edits) {
+        File file = new File(root, path)
+        String source = file.getText('UTF-8')
+        edits.each { original, replacement ->
+            Pattern pattern = original instanceof Pattern ? original : Pattern.compile(Pattern.quote(original))
+            Matcher match = pattern.matcher(source)
+            if (!match.find() || match.find()) {
+                throw new GradleException("Vineflower patch expected one match in $path for $original")
+            }
+            source = match.replaceFirst(Matcher.quoteReplacement(replacement))
+        }
+        file.setText('// Modified by Show Java for Android compatibility.\n' + source, 'UTF-8')
+    }
+}
