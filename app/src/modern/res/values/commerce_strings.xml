@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pro_title">Show Java Pro</string>
+    <string name="pro_active">Pro is active</string>
+    <string name="pro_disabled">Pro restoration is unavailable in this build.</string>
+    <string name="pro_checking">Checking your Google Play purchases…</string>
+    <string name="pro_no_purchase">No verified Pro purchase was found. Use the Google Play account that made the purchase.</string>
+    <string name="pro_pending">Your Google Play payment is pending.</string>
+    <string name="pro_check_failed">Couldn’t check your Pro purchase. Check your connection and try restoring again.</string>
+    <string name="pro_save_failed">Couldn’t save your Pro status. Try restoring again.</string>
+    <string name="pro_ack_failed">Couldn’t confirm your purchase with Google Play. Try restoring again.</string>
+    <string name="pro_restore">Restore purchase</string>
+    <string name="pro_close">Close</string>
+</resources>

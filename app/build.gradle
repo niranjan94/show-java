@@ -21,6 +21,11 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+def proProductId = providers.gradleProperty('showjava.pro.productId')
+    .orElse(providers.environmentVariable('SHOWJAVA_PRO_PRODUCT_ID'))
+def proVerifierUrl = providers.gradleProperty('showjava.pro.verifierUrl')
+    .orElse(providers.environmentVariable('SHOWJAVA_PRO_VERIFIER_URL'))
+
 android {
     namespace = 'com.njlabs.showjava'
     compileSdk {
@@ -35,6 +40,8 @@ android {
         targetSdk = 37
         versionCode = 30604
         versionName = '3.0.6'
+        buildConfigField 'String', 'PRO_PRODUCT_ID', groovy.json.JsonOutput.toJson(proProductId.getOrElse('').trim())
+        buildConfigField 'String', 'PRO_VERIFIER_URL', groovy.json.JsonOutput.toJson(proVerifierUrl.getOrElse('').trim())
     }
 
     compileOptions {
@@ -44,6 +51,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 
@@ -70,4 +78,8 @@ dependencies {
     implementation 'androidx.activity:activity-compose:1.13.0'
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0'
+    implementation 'com.android.billingclient:billing-ktx:9.1.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
 }

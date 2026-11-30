@@ -62,6 +62,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import com.njlabs.showjava.commerce.ProAction
+import com.njlabs.showjava.commerce.ReconcileProPurchases
 import com.njlabs.showjava.jobs.DecompileJobStore
 import com.njlabs.showjava.jobs.DecompileResult
 import com.njlabs.showjava.jobs.DecompileService
@@ -111,6 +113,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
             ) {
+                ReconcileProPurchases()
                 Surface(modifier = Modifier.fillMaxSize()) {
                     ShowJavaScreen(inputViewModel) { historyViewModel }
                 }
@@ -250,6 +253,7 @@ private fun InputScreen(
             }
             JobStatus(jobs, viewModel::cancelDecompilation, onViewSources)
             TextButton(onClick = onHistory) { Text(stringResource(R.string.legacy_history)) }
+            ProAction()
         }
     }
 }
