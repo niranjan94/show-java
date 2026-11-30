@@ -64,6 +64,12 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
 
+def published_result(snapshot):
+    if "results" in snapshot:
+        return next(iter(snapshot["results"]), None)
+    return snapshot.get("result")
+
+
 def hash_file(path):
     digest = hashlib.sha256()
     with path.open("rb") as data:
@@ -246,9 +252,10 @@ def run(device, folder, engine, fixture, retained, background, preserve, timeout
                             time.sleep(0.2)
                         if recovered and recovered.get("job", {}).get("phase") == "INTERRUPTED":
                             entries = device.run("shell", "run-as", PACKAGE, "ls", "-1", JOBS).decode().splitlines()
+                            previous_result = published_result(previous)
                             write_json(folder / "recovery.json", dict(
-                                state=recovered, previous_result=previous.get("result"),
-                                last_result_preserved=previous.get("result") == recovered.get("result"),
+                                state=recovered, previous_result=previous_result,
+                                last_result_preserved=previous_result == published_result(recovered),
                                 failed_directory_removed=job["id"] not in entries))
                         break
                 time.sleep(0.8)
@@ -268,11 +275,12 @@ def run(device, folder, engine, fixture, retained, background, preserve, timeout
                    **summarize_memory(folder, marks))
     if result == "SUCCEEDED":
         job = snapshot["job"]["id"]
-        if snapshot["result"]["id"] != job:
+        published = published_result(snapshot)
+        if published is None or published["id"] != job:
             raise RuntimeError("A successful run did not publish its own output")
         units = 800 if fixture.startswith("large") else 8 if fixture.startswith("small") else None
         summary.update(sources(device, folder, job, units))
-        if summary["output_count"] != snapshot["result"]["fileCount"]:
+        if summary["output_count"] != published["fileCount"]:
             raise RuntimeError("Published source count differs from saved state")
         if fixture == "large-cross.apk":
             summary["coverage_checks"].setdefault("cross_dex_calls", False)

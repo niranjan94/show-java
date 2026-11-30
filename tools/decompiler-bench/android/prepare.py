@@ -63,9 +63,10 @@ def prepare(root, revision, normal_heap, minified, jadx_fallback_zip):
                     } finally {
                         sampler.interrupt()
                     }""")
-    replace(root, JOBS + "/DecompileJobStore.kt", "                    write(JobSnapshot(current.copy(phase = phase), result ?: state.result))",
-            """                    write(JobSnapshot(current.copy(phase = phase), result ?: state.result))
-                    Log.i("MemoryProbe", "TERMINAL phase=$phase id=$id count=${result?.fileCount}")""")
+    replace(root, JOBS + "/DecompileJobStore.kt", "                sources.deleteRecursively()\n",
+            """                sources.deleteRecursively()
+                Log.i("MemoryProbe", "TERMINAL id=$id")
+""")
 
     jadx = DECOMPILER + "/JadxEngine.kt"
     replace(root, jadx, "import org.w3c.dom.Document",
