@@ -2,6 +2,24 @@ plugins {
     id 'com.android.library'
 }
 
+def cfrVersion = '0.152'
+def upstreamCfr = configurations.create('upstreamCfr') {
+    canBeConsumed = false
+    transitive = false
+}
+
+def cfrBaseJar = tasks.register('cfrBaseJar', Jar) {
+    archiveFileName = "cfr-${cfrVersion}-base.jar"
+    reproducibleFileOrder = true
+    preserveFileTimestamps = false
+
+    from({ zipTree(upstreamCfr.singleFile) }) {
+        // Compile the Android replacement from src/main/java into the library.
+        exclude 'META-INF/MANIFEST.MF',
+            'org/benf/cfr/reader/bytecode/analysis/variables/VariableNamerDefault.class'
+    }
+}
+
 android {
     namespace = 'com.njlabs.showjava.decompiler'
     compileSdk {
@@ -23,7 +41,8 @@ android {
 
 dependencies {
     implementation project(':decompiler:vineflower')
-    implementation 'org.benf:cfr:0.152'
+    add(upstreamCfr.name, "org.benf:cfr:$cfrVersion")
+    implementation files(cfrBaseJar)
 
     // The 1.5.7 release has no split artifacts on Maven Central.
     def jadxVersion = '1.5.6'
