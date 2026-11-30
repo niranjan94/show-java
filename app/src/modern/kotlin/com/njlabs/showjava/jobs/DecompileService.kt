@@ -65,6 +65,7 @@ internal class DecompileService : Service() {
             }
             try {
                 store.run(id) { input, sources, work ->
+                    Log.i(TAG, "ART heap ceiling: ${Runtime.getRuntime().maxMemory()} bytes")
                     CfrEngine.decompile(DecompilerRequest(input, InputFormat.JAR, sources, work))
                 }
             } finally {
