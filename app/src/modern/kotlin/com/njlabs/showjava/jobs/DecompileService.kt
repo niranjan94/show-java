@@ -69,6 +69,12 @@ internal class DecompileService : Service() {
                     Log.i(TAG, "Decompiling $format with ${job.engine.name} ${engine.version}")
                     engine.decompile(DecompilerRequest(input, format, sources, work))
                 }
+            } catch (_: OutOfMemoryError) {
+                try {
+                    Log.w(TAG, "Decompilation exceeded the worker heap")
+                } finally {
+                    killWorker()
+                }
             } finally {
                 cancellation.cancel()
             }

@@ -355,6 +355,7 @@ private fun JobStatus(jobs: JobUiState, cancel: () -> Unit, onViewSources: (UUID
                 JobPhase.CANCELLING -> stringResource(R.string.job_cancelling, inputName)
                 JobPhase.SUCCEEDED -> stringResource(R.string.job_succeeded, inputName)
                 JobPhase.FAILED -> stringResource(R.string.job_failed, inputName, engine)
+                JobPhase.OUT_OF_MEMORY -> stringResource(R.string.job_out_of_memory, inputName, engine)
                 JobPhase.START_FAILED -> stringResource(R.string.job_start_failed, inputName)
                 JobPhase.CANCELLED -> stringResource(R.string.job_cancelled, inputName)
                 JobPhase.INTERRUPTED -> stringResource(R.string.job_interrupted, inputName)

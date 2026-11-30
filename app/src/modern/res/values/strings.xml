@@ -30,6 +30,7 @@
     <string name="job_cancelling">Cancelling decompilation of %1$s…</string>
     <string name="job_succeeded">Decompiled %1$s.</string>
     <string name="job_failed">%2$s could not decompile %1$s. Check the file and available storage, then try again.</string>
+    <string name="job_out_of_memory">Not enough memory to decompile %1$s with %2$s.</string>
     <string name="job_start_failed">Could not start decompiling %1$s. Open the app and try again.</string>
     <string name="job_cancelled">Decompilation of %1$s was cancelled.</string>
     <string name="job_interrupted">Decompilation of %1$s was interrupted. Start it again to retry.</string>

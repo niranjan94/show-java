@@ -53,7 +53,7 @@ internal val InputFormat.engineFormat: EngineInputFormat?
     }
 
 internal enum class JobPhase {
-    QUEUED, RUNNING, CANCELLING, SUCCEEDED, FAILED, START_FAILED, CANCELLED, INTERRUPTED;
+    QUEUED, RUNNING, CANCELLING, SUCCEEDED, FAILED, OUT_OF_MEMORY, START_FAILED, CANCELLED, INTERRUPTED;
 
     val isActive: Boolean get() = this == QUEUED || this == RUNNING || this == CANCELLING
 }
@@ -213,6 +213,13 @@ internal class DecompileJobStore(private val root: File) {
                     val fileCount = decompile(job, input, sources, work)
                     val sourceBytes = measureSources(sources, fileCount)
                     DecompileResult(id, job.inputName, fileCount, sourceBytes, System.currentTimeMillis(), job.engine)
+                } catch (error: OutOfMemoryError) {
+                    // Worker-death recovery still applies if there is too little heap to record the failure.
+                    runCatching {
+                        recordMemoryFailure(id)
+                        directory.deleteRecursively()
+                    }
+                    throw error
                 } catch (error: IOException) {
                     Log.w("DecompileJobStore", "Could not decompile ${job.inputFormat} with ${job.engine.name}", error)
                     null
@@ -252,6 +259,13 @@ internal class DecompileJobStore(private val root: File) {
                 sources.deleteRecursively()
             }
         }
+    }
+
+    private fun recordMemoryFailure(id: UUID) = access {
+        val state = read()
+        val job = state.job?.takeIf { it.id == id && it.phase.isActive } ?: return@access
+        val phase = if (job.phase == JobPhase.CANCELLING) JobPhase.CANCELLED else JobPhase.OUT_OF_MEMORY
+        write(state.copy(job = job.copy(phase = phase)))
     }
 
     fun killIfCancelling(id: UUID, kill: () -> Unit) = access {
