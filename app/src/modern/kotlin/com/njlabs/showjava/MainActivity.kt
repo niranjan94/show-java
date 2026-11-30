@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    ShowJavaScreen(inputViewModel, historyViewModel)
+                    ShowJavaScreen(inputViewModel) { historyViewModel }
                 }
             }
         }
@@ -124,14 +124,14 @@ private val openResultSaver = listSaver<DecompileResult?, Any>(
 )
 
 @Composable
-private fun ShowJavaScreen(viewModel: InputViewModel, historyViewModel: LegacyHistoryViewModel) {
+private fun ShowJavaScreen(viewModel: InputViewModel, historyViewModel: () -> LegacyHistoryViewModel) {
     var openResult by rememberSaveable(stateSaver = openResultSaver) { mutableStateOf<DecompileResult?>(null) }
     var openHistory by rememberSaveable { mutableStateOf(false) }
     val inputScroll = rememberScrollState()
     val result = openResult
     when {
         result != null -> ResultScreen(result, onBack = { openResult = null })
-        openHistory -> LegacyHistoryScreen(historyViewModel, onBack = { openHistory = false })
+        openHistory -> LegacyHistoryScreen(historyViewModel(), onBack = { openHistory = false })
         else -> InputScreen(viewModel, inputScroll, onViewSources = { openResult = it }, onHistory = { openHistory = true })
     }
 }
