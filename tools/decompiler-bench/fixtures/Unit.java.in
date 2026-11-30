@@ -1,0 +1,11 @@
+package org.showjava.bench;
+
+public final class @CLASS@ {
+@METHODS@
+
+    private static final class Offset {
+        static int shift(int value) {
+            return value * 2 + @INDEX@;
+        }
+    }
+}
