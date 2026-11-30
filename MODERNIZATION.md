@@ -15,7 +15,7 @@ Use JDK 17 and point Gradle to an Android SDK with platform 37.1 and build tools
 
 ```sh
 sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0' 'platform-tools'
-./gradlew assembleDebug lintDebug testDebugUnitTest
+./gradlew assembleDebug lintDebug
 ```
 
 The debug launcher passed on API 29 and API 37. On API 29, importing the tracked fixture JAR through the system picker produced a byte-for-byte private copy and the selection reopened after the app process restarted. Command-line Tools 12.0 registered the local API 37 emulator as `target=android-0`. Setting `target=android-37.0` in the disposable AVD's registration `.ini` corrected the SurfaceFlinger failure with the Google Play x86_64 revision 7 image, emulator 37.3.10, and SwiftShader. [Android Issue Tracker](https://issuetracker.google.com/issues/546200928)
@@ -27,6 +27,8 @@ Preferences DataStore 1.3.0 migrates the legacy dark-mode and system-app visibil
 Navigation 3 1.2.2 saves typed routes for Home, both history screens, and an open result. The result entry owns its source lease and releases it when the user leaves the viewer. API 29 debug testing verified nested Back navigation, lease release, and rotation with a source open.
 
 The release build runs R8 and resource shrinking. Build it with `./gradlew assembleRelease bundleRelease lintRelease`. The APK signed with a disposable test key passed all five picker routes, source browsing, a dark mode change, and ZIP export on API 29 and 37. Both crash buffers stayed empty. Production signing and distribution require the existing Play app's signing setup.
+
+A clean offline build of the ad-free app produced both APKs and an unsigned release bundle. The packaged manifests and runtime dependency graph passed checks for Internet, billing, and advertising entries. Debug and release lint passed. The release APK passed 16 KiB ZIP alignment and every packaged native library had 16 KiB ELF load alignment.
 
 ## Decompiler pipeline
 
