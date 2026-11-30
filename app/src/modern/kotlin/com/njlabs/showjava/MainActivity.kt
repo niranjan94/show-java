@@ -41,7 +41,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
@@ -74,8 +72,6 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import com.njlabs.showjava.commerce.ProAction
-import com.njlabs.showjava.commerce.ReconcileProPurchases
 import com.njlabs.showjava.jobs.DecompileJobStore
 import com.njlabs.showjava.jobs.DecompileResult
 import com.njlabs.showjava.jobs.DecompileService
@@ -148,7 +144,6 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = if (dark) darkColorScheme() else lightColorScheme(),
             ) {
-                ReconcileProPurchases()
                 Surface(modifier = Modifier.fillMaxSize()) {
                     ShowJavaScreen(inputViewModel, preferencesViewModel) { historyViewModel }
                 }
@@ -193,7 +188,6 @@ private fun ShowJavaScreen(
     preferencesViewModel: PreferencesViewModel,
     historyViewModel: () -> LegacyHistoryViewModel,
 ) {
-    val activityViewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current)
     val backStack = rememberNavBackStack(Home)
     val inputScroll = rememberScrollState()
     val historyScroll = rememberLazyListState()
@@ -216,14 +210,12 @@ private fun ShowJavaScreen(
         ),
         entryProvider = entryProvider {
             entry<Home> {
-                CompositionLocalProvider(LocalViewModelStoreOwner provides activityViewModelStoreOwner) {
-                    InputScreen(
-                        viewModel, preferencesViewModel, inputScroll,
-                        onViewSources = { push(Home, OpenedResult(it.toString())) },
-                        onHistory = { push(Home, ModernHistory) },
-                        onLegacyHistory = { push(Home, LegacyHistory) },
-                    )
-                }
+                InputScreen(
+                    viewModel, preferencesViewModel, inputScroll,
+                    onViewSources = { push(Home, OpenedResult(it.toString())) },
+                    onHistory = { push(Home, ModernHistory) },
+                    onLegacyHistory = { push(Home, LegacyHistory) },
+                )
             }
             entry<ModernHistory> {
                 val jobs by viewModel.jobs.collectAsStateWithLifecycle()
@@ -359,7 +351,6 @@ private fun InputScreen(
             TextButton(onClick = onHistory) { Text(stringResource(R.string.result_history)) }
             TextButton(onClick = onLegacyHistory) { Text(stringResource(R.string.legacy_history)) }
             AppearanceAction(preferences.theme, preferencesViewModel::setTheme)
-            ProAction()
             if (preferenceFailed) Text(stringResource(R.string.preferences_save_failed))
         }
     }
