@@ -20,6 +20,8 @@ The output directory must be new and outside the checkout. The generator finds i
 
 Each `UnitNNNN` has a nested `Offset` class and 4, 24, 96, or 224 public methods, cycling by unit index. They use arithmetic, branches, and calls to the nested helper and to other methods. `Fixture` adds a switch, a loop, cross-class calls, and a nested `Parser` with exception handling. Counts exclude constructors and helper methods from the method column. The large profile exceeds the single-DEX method-reference limit. D8 versions can place classes in different shards. Use `large.apk` to exercise all shards together. A standalone large DEX shard covers only its own classes. Both APKs are unsigned file inputs with a compiled manifest and a small `res/xml/fixture.xml` resource. Open them in Show Java's file picker.
 
+For a JADX APK input comparison, pass `--apk-asset-mib 128`. This adds `small-asset-128.apk`, which contains the same DEX and compiled resources as `small.apk` plus a deflated synthetic elevation grid. Compare both inputs across builds and verify that the relative paths and byte hashes of the published sources match. Record the asset's compressed and uncompressed sizes, which the generator prints.
+
 ```sh
 java -cp "$scratch/workloads/small.jar" org.showjava.bench.Fixture 5
 java -cp "$scratch/workloads/large.jar" org.showjava.bench.Fixture 5

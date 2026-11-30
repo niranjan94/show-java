@@ -11,12 +11,17 @@ import jadx.api.plugins.loader.JadxPluginLoader
 import jadx.api.security.IJadxSecurity
 import jadx.core.plugins.files.IJadxFilesGetter
 import jadx.plugins.input.dex.DexInputPlugin
+import jadx.plugins.input.dex.sections.DexConsts
 import jadx.plugins.input.java.JavaInputPlugin
+import jadx.zip.IZipEntry
+import jadx.zip.IZipParser
 import jadx.zip.ZipContent
 import jadx.zip.ZipReader
+import jadx.zip.ZipReaderOptions
 import jadx.zip.fallback.FallbackZipParser
 import org.w3c.dom.Document
 import org.xml.sax.SAXException
+import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
@@ -83,21 +88,58 @@ object JadxEngine : DecompilerEngine {
                 InputFormat.APK, InputFormat.DEX -> DexInputPlugin()
                 InputFormat.JAR -> JavaInputPlugin()
             }
-            return listOf(if (Build.VERSION.SDK_INT < 35) LegacyZipInput(plugin) else plugin)
+            val legacyZip = Build.VERSION.SDK_INT < 35
+            return listOf(if (legacyZip || format == InputFormat.APK) ZipInput(plugin, legacyZip) else plugin)
         }
 
         override fun close() = Unit
     }
 
-    private class LegacyZipInput(private val plugin: JadxPlugin) : JadxPlugin by plugin {
+    private class ZipInput(
+        private val plugin: JadxPlugin,
+        private val legacyZip: Boolean,
+    ) : JadxPlugin by plugin {
         override fun init(context: JadxPluginContext) {
-            // The default ZIP parser uses Inflater.setInput(ByteBuffer), added in API 35.
-            val zipReader = object : ZipReader(context.zipReader.options) {
-                override fun open(zipFile: File): ZipContent = FallbackZipParser(zipFile, options).open()
+            val options = context.zipReader.options
+            val zipReader = if (legacyZip) {
+                // The default ZIP parser uses Inflater.setInput(ByteBuffer), added in API 35.
+                object : ZipReader(options) {
+                    override fun open(zipFile: File): ZipContent = FallbackZipParser(zipFile, options).open()
+                }
+            } else {
+                ApkDexZipReader(options)
             }
             plugin.init(object : JadxPluginContext by context {
                 override fun getZipReader(): ZipReader = zipReader
             })
+        }
+    }
+
+    private class ApkDexZipReader(options: ZipReaderOptions) : ZipReader(options) {
+        override fun open(zipFile: File): ZipContent {
+            val zip = super.open(zipFile)
+            val dexCandidates = zip.entries.filter { entry ->
+                entry.isDirectory || !entry.preferBytes() || entry.name.endsWith(".dex") ||
+                    entry.uncompressedSize < MIN_PROBE_BYTES || entry.mayContainDex()
+            }
+            if (dexCandidates.size == zip.entries.size) return zip
+            return ZipContent(object : IZipParser {
+                override fun open(): ZipContent = zip
+                override fun close() = zip.close()
+            }, dexCandidates)
+        }
+
+        private fun IZipEntry.mayContainDex(): Boolean = try {
+            val magic = ByteArray(DexConsts.DEX_FILE_MAGIC.size)
+            DataInputStream(inputStream).use { it.readFully(magic) }
+            magic.contentEquals(DexConsts.DEX_FILE_MAGIC)
+        } catch (_: Exception) {
+            // Preserve JADX's byte-read fallback if probing the entry fails.
+            true
+        }
+
+        private companion object {
+            const val MIN_PROBE_BYTES = 1024 * 1024L
         }
     }
 }

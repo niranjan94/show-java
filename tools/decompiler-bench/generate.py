@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -108,12 +109,28 @@ def build_apk(output, staging, profile, dex_files, aapt2, android_jar):
     print(f"{apk} ({len(dex_files)} DEX files)", flush=True)
 
 
+def add_apk_asset(output, size_mib):
+    apk = output / f"small-asset-{size_mib}.apk"
+    shutil.copyfile(output / "small.apk", apk)
+    entry = ZipInfo("assets/elevation-grid.bin", (2000, 1, 1, 0, 0, 0))
+    entry.compress_type = ZIP_DEFLATED
+    rng = random.Random(0)
+    blank_tiles = bytes(7 * 4096)
+    with ZipFile(apk, "a") as archive:
+        with archive.open(entry, "w") as asset:
+            for _ in range(size_mib * 32):
+                asset.write(blank_tiles)
+                asset.write(rng.randbytes(4096))
+    print(f"{apk} ({entry.file_size} asset bytes, {entry.compress_size} compressed)", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build synthetic JAR, DEX, and APK inputs for Show Java.")
     parser.add_argument("output", type=Path, help="new output directory outside the repository")
     parser.add_argument("--jar-only", action="store_true", help="skip Android outputs")
     parser.add_argument("--build-tools", type=Path, help="Android SDK build-tools version directory")
     parser.add_argument("--android-jar", type=Path, help="Android SDK platform android.jar")
+    parser.add_argument("--apk-asset-mib", type=int, help="add a companion small APK with a compressible asset of this size")
     args = parser.parse_args()
     output = args.output.expanduser().resolve()
     if output.is_relative_to(HERE.parents[1]):
@@ -126,6 +143,11 @@ def main():
         parser.error("--android-jar must name a file")
 
     d8, aapt2, android_jar = (None, None, None) if args.jar_only else sdk_tools(args)
+    if args.apk_asset_mib is not None:
+        if not 0 < args.apk_asset_mib < 2048:
+            parser.error("--apk-asset-mib must be between 1 and 2047")
+        if not (d8 and aapt2 and android_jar):
+            parser.error("--apk-asset-mib requires D8, AAPT2, and android.jar")
     if not args.jar_only and not d8:
         print("D8 unavailable; generating JARs only.", file=sys.stderr)
     elif d8 and not (aapt2 and android_jar):
@@ -149,6 +171,8 @@ def main():
             print(f"{dex_dir} ({len(dex_files)} DEX files)", flush=True)
             if aapt2 and android_jar:
                 build_apk(output, staging, profile, dex_files, aapt2, android_jar)
+                if profile == "small" and args.apk_asset_mib is not None:
+                    add_apk_asset(output, args.apk_asset_mib)
 
 
 if __name__ == "__main__":
