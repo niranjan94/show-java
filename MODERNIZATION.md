@@ -40,6 +40,8 @@ The system picker and isolated job flow passed all five supported routes on API 
 
 Vineflower 1.12.0 builds from the checksum-verified source archive with Android stream and runtime adaptations. It writes one rendered class at a time and retains JAR-wide analysis state to resolve dependencies. Its minified probes on API 29 and API 37 produced the same SHA-256 hashes for all 14 Java source files across three fixtures, including a record and module descriptor. The Kotlin click listener reconstruction remains a fidelity gap, and the adapter reads base entries from multi-release JARs.
 
+Vineflower now propagates fatal VM errors through its analysis and rendering tasks to the worker, where they abort publication. The JVM and API 29 probes injected OOM and stack overflow in both phases. The fix propagated all four faults and preserved ordinary warning behavior. Three normal fixtures produced 14 byte-identical Java files on the JVM. The Android probes verified error propagation in debug and minified builds. Recovery of the full app after a real Vineflower OOM remains unverified.
+
 The latest published job is accessible from the Compose home screen. The viewer pages through directories and reads bounded UTF-8 source pages from private storage. ZIP export uses the system save picker and checks the published source count. The browser keeps the selected result when a newer job finishes. On API 29 the integrated app opened a source from the small JAR, handled cancellation, and exported all nine files byte-for-byte through the save picker.
 
 ## Implementation sequence
