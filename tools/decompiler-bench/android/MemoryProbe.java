@@ -16,6 +16,8 @@ public final class MemoryProbe {
         }
       } catch (InterruptedException stopped) {
         Thread.currentThread().interrupt();
+      } catch (OutOfMemoryError exhausted) {
+        // Let the decompilation thread handle heap exhaustion.
       }
     }, "MemoryProbe");
     sampler.setDaemon(true);
