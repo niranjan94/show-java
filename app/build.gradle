@@ -47,6 +47,14 @@ android {
         compose = true
     }
 
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+
     // Keep the previous application and its tests available during migration.
     sourceSets {
         main.setRoot('src/modern')
