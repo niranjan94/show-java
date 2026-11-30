@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,10 +59,12 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.njlabs.showjava.jobs.DecompileJobStore
+import com.njlabs.showjava.jobs.DecompileResult
 import com.njlabs.showjava.jobs.DecompileService
 import com.njlabs.showjava.jobs.JobEngine
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobSnapshot
+import com.njlabs.showjava.results.ResultScreen
 import com.njlabs.showjava.storage.InputImportException
 import com.njlabs.showjava.storage.STAGED_INPUT_LIMIT_BYTES
 import com.njlabs.showjava.storage.StagedInput
@@ -74,6 +81,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private val inputViewModel by viewModels<InputViewModel>()
@@ -90,15 +98,41 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    InputScreen(inputViewModel)
+                    ShowJavaScreen(inputViewModel)
                 }
             }
         }
     }
 }
 
+private val openResultSaver = listSaver<DecompileResult?, Any>(
+    save = { result ->
+        result?.let { listOf(it.id.toString(), it.inputName, it.fileCount) + it.preview }.orEmpty()
+    },
+    restore = { values ->
+        DecompileResult(
+            id = UUID.fromString(values[0] as String),
+            inputName = values[1] as String,
+            fileCount = values[2] as Int,
+            preview = values.drop(3).map { it as String },
+        )
+    },
+)
+
 @Composable
-private fun InputScreen(viewModel: InputViewModel) {
+private fun ShowJavaScreen(viewModel: InputViewModel) {
+    var openResult by rememberSaveable(stateSaver = openResultSaver) { mutableStateOf<DecompileResult?>(null) }
+    val inputScroll = rememberScrollState()
+    val result = openResult
+    if (result == null) {
+        InputScreen(viewModel, inputScroll, onViewSources = { openResult = it })
+    } else {
+        ResultScreen(result, onBack = { openResult = null })
+    }
+}
+
+@Composable
+private fun InputScreen(viewModel: InputViewModel, scroll: ScrollState, onViewSources: (DecompileResult) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -106,7 +140,7 @@ private fun InputScreen(viewModel: InputViewModel) {
 
     Box(modifier = Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            modifier = Modifier.verticalScroll(scroll).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -162,7 +196,7 @@ private fun InputScreen(viewModel: InputViewModel) {
                     Text(stringResource(R.string.job_odex_unsupported), textAlign = TextAlign.Center)
                 }
             }
-            JobStatus(jobs, viewModel::cancelDecompilation)
+            JobStatus(jobs, viewModel::cancelDecompilation, onViewSources)
         }
     }
 }
@@ -195,7 +229,7 @@ private fun EngineSelection(
 }
 
 @Composable
-private fun JobStatus(jobs: JobUiState, cancel: () -> Unit) {
+private fun JobStatus(jobs: JobUiState, cancel: () -> Unit, onViewSources: (DecompileResult) -> Unit) {
     val job = jobs.snapshot.job
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -231,7 +265,7 @@ private fun JobStatus(jobs: JobUiState, cancel: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(pluralStringResource(R.plurals.job_source_count, result.fileCount, result.fileCount))
-            result.preview.forEach { path -> Text(path, textAlign = TextAlign.Center) }
+            Button(onClick = { onViewSources(result) }) { Text(stringResource(R.string.result_view_sources)) }
         }
     }
 }

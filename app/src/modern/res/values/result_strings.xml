@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_view_sources">View sources</string>
     <string name="result_back">Back</string>
     <string name="result_loading">Loading sources…</string>
     <string name="result_unavailable">Unable to read these sources.</string>
