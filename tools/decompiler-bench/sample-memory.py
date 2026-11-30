@@ -73,7 +73,10 @@ def write_metadata(adb, package, output):
             log.write(f"\n{started:.3f} {time.time():.3f} {' '.join(probe)} ok={ok}\n{data}")
 
 
-def sample(adb, package, output, interval, limit):
+def sample(adb, package, output, interval, limit, local):
+    meminfo = ["shell", "dumpsys", "meminfo"]
+    if local:
+        meminfo.append("--local")
     with ((output / "samples.csv").open("w", newline="", encoding="utf-8") as summaries,
           (output / "processes.csv").open("w", newline="", encoding="utf-8") as processes,
           (output / "meminfo.log").open("w", encoding="utf-8") as raw):
@@ -94,7 +97,7 @@ def sample(adb, package, output, interval, limit):
             pss_values = []
             for pid, name in sorted((roster or {}).items()):
                 measured = time.time()
-                ok, details = adb_output(adb, "shell", "dumpsys", "meminfo", str(pid))
+                ok, details = adb_output(adb, *meminfo, str(pid))
                 pss = total_pss(details, pid, name) if ok else None
                 raw.write(f"\nPID {pid} {name} at {measured:.3f}, ok={ok}\n{details}")
                 process_rows.writerow([number, f"{measured:.3f}", pid, name, pss])
@@ -118,6 +121,7 @@ def main():
     parser.add_argument("--serial", help="adb serial, if more than one device is connected")
     parser.add_argument("--interval", type=float, default=1, help="minimum seconds between sample starts")
     parser.add_argument("--samples", type=int, help="stop after this many samples")
+    parser.add_argument("--local", action="store_true", help="collect PSS without calling into the sampled processes")
     args = parser.parse_args()
     if not (0 < args.interval < float("inf")) or (args.samples is not None and args.samples < 1):
         parser.error("interval and sample count must be positive")
@@ -134,7 +138,7 @@ def main():
         args.output.mkdir()
         write_metadata(adb, args.package, args.output)
         print(f"Writing memory samples to {args.output}", flush=True)
-        sample(adb, args.package, args.output, args.interval, args.samples)
+        sample(adb, args.package, args.output, args.interval, args.samples, args.local)
     except KeyboardInterrupt:
         pass
     except FileNotFoundError as error:
