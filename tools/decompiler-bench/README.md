@@ -68,6 +68,8 @@ Allow at least five seconds of idle samples before tapping an engine and ten sec
 
 Use a disposable AVD and a private local ADB server. Disable USB, mDNS, and automatic discovery of other emulators. Start the AVD above ADB's discovery range and check that the private server lists only its serial. The probe build exposes a fixture launcher for this local test. It drives the production staging, foreground service, job recovery, and publication code. Its foreground activity is a simple text view, so app-wide PSS includes the probe activity's main process.
 
+Run one probe at a time. On a Linux host with systemd, start the emulator, private ADB server, and runner together in a capped user scope. For a 3 GiB guest, the measured setup used `MemoryMax=6G`, `MemorySwapMax=0`, and `OOMPolicy=kill`. Monitor host `MemAvailable` separately and stop the scope before the host runs short of memory. Record the scope's `memory.events` alongside the guest results to distinguish a host limit from an ART heap failure.
+
 ```sh
 export ADB_SERVER_SOCKET=tcp:15574 ANDROID_ADB_SERVER_PORT=15574
 export ADB_USB=0 ADB_MDNS=0 ADB_MDNS_AUTO_CONNECT=0 ADB_LOCAL_TRANSPORT_MAX_PORT=5554
@@ -89,7 +91,7 @@ python3 tools/decompiler-bench/android/run.py --serial emulator-5574 \
     jadx-3:JADX:large.apk vf-3:VINEFLOWER:large.jar
 ```
 
-Append `:retained` to a case to request explicit GC at engine boundaries while the measured graph remains reachable. Record those in a separate cohort because GC changes timing and allocation behavior. Vineflower marks the start and end of preprocessing before its first source. Both engines mark load, first and last source, close, and the worker's terminal state after validation and publication. Append `:background` to send the activity Home after engine start. The runner uses kernel-only `dumpsys meminfo --local` for PSS because the detailed probe can force GC in the measured process. The worker records managed heap usage from `Runtime` every 0.5 seconds and at stage boundaries. The summary attributes samples to the most recent marker. Inspect the timestamps for samples spanning transitions.
+Append `:retained` to a case to request explicit GC at engine boundaries while the measured graph remains reachable. Record those in a separate cohort because GC changes timing and allocation behavior. Vineflower marks the start and end of preprocessing before its first source. Both engines mark load, first and last source, close, and the worker's terminal state after validation and publication. Append `:background` to send the activity Home after engine start. The runner uses kernel-only `dumpsys meminfo --local` for PSS because the detailed probe can force GC in the measured process. The worker records managed heap usage from `Runtime` every 0.5 seconds and at stage boundaries. If the sampler exhausts the heap, it stops so the decompilation thread can handle its own allocation failure. The summary attributes samples to the most recent marker. Inspect the timestamps for samples spanning transitions.
 
 Each case force-stops the app first and records its worker PID and heap ceiling. `--preserve-results` keeps the last completed result between cases. To test recovery, run a successful small case, the constrained large case, and a small retry in the same invocation. If the worker reports a fatal crash, the launcher reopens the store and records whether the interrupted job was cleaned up and its last successful result preserved. The logs retain the Android exit reason where available.
 
