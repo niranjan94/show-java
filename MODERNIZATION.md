@@ -9,6 +9,15 @@ Rebuild Show Java as a Kotlin and Jetpack Compose app for Android 10 and newer. 
 - Accept system document picker results and supported `content://` intents. Stage inputs to private disk in bounded buffers. Offer user-selected import of the old `show-java/sources` tree, validating `info.json` and keeping original files intact. Export through the system picker or FileProvider. Scope installed-app discovery to visible launchable apps and offer APK file import for other apps. [Document access](https://developer.android.com/training/data-storage/shared/documents-files) · [Package visibility](https://developer.android.com/training/package-visibility)
 - Verify the existing product ID, verifier, signing lineage, and highest Play `versionCode` before production release. Use supported Play Billing, reconcile purchases on launch and restore, and preserve a previously verified Pro entitlement through transient errors. Use fake billing in local debug tests. [Play Billing](https://developer.android.com/google/play/billing/integrate) · [App signing](https://developer.android.com/studio/publish/app-signing)
 
+## Build the modern app
+
+Use JDK 17 and point Gradle to an Android SDK with platform 37.1 and build tools 36.0.0. The active app is in `app/src/modern`. The top-level wrapper builds it without production credentials.
+
+```sh
+sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0' 'platform-tools'
+./gradlew assembleDebug lintDebug testDebugUnitTest
+```
+
 ## Decompiler pipeline
 
 The legacy worker collects class definitions from every DEX before splitting them into chunks, then hands the chunk set to the selected engine. Its application already requests `largeHeap`. Use legacy fixtures or the shipped app to establish output and memory baselines before replacing those paths. [Legacy input preparation](app/src/main/kotlin/com/njlabs/showjava/decompilers/JarExtractionWorker.kt#L101) · [Legacy engine dispatch](app/src/main/kotlin/com/njlabs/showjava/decompilers/JavaExtractionWorker.kt#L40) · [Legacy manifest](app/src/main/AndroidManifest.xml#L41)
