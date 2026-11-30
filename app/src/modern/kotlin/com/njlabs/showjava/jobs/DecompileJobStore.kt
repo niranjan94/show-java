@@ -234,6 +234,7 @@ internal class DecompileJobStore(private val root: File) {
                 access {
                     val state = read()
                     val current = checkNotNull(state.job?.takeIf { it.id == id })
+                    if (!current.phase.isActive) return@access
                     val result = if (current.phase == JobPhase.RUNNING && candidate != null) {
                         try {
                             Files.move(sources.toPath(), sourcesDirectory(id).toPath(), ATOMIC_MOVE)
@@ -261,7 +262,7 @@ internal class DecompileJobStore(private val root: File) {
         }
     }
 
-    private fun recordMemoryFailure(id: UUID) = access {
+    fun recordMemoryFailure(id: UUID) = access {
         val state = read()
         val job = state.job?.takeIf { it.id == id && it.phase.isActive } ?: return@access
         val phase = if (job.phase == JobPhase.CANCELLING) JobPhase.CANCELLED else JobPhase.OUT_OF_MEMORY

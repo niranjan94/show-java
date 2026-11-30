@@ -18,13 +18,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
+import kotlin.concurrent.thread
 
 internal class DecompileService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -50,17 +50,7 @@ internal class DecompileService : Service() {
         }
 
         launchRequest(startId) {
-            val cancellation = scope.launch(Dispatchers.IO) {
-                while (true) {
-                    delay(CANCEL_POLL_MS)
-                    try {
-                        // Synchronous decompilers can ignore interrupts, so cancellation stops the worker process.
-                        store.killIfCancelling(id, ::killWorker)
-                    } catch (error: IOException) {
-                        Log.w(TAG, "Could not check cancellation", error)
-                    }
-                }
-            }
+            val cancellation = watchCancellation(id)
             try {
                 store.run(id) { job, input, sources, work ->
                     val engine = job.engine.adapter
@@ -70,13 +60,10 @@ internal class DecompileService : Service() {
                     engine.decompile(DecompilerRequest(input, format, sources, work))
                 }
             } catch (_: OutOfMemoryError) {
-                try {
-                    Log.w(TAG, "Decompilation exceeded the worker heap")
-                } finally {
-                    killWorker()
-                }
+                exitAfterHeapExhaustion(id)
             } finally {
-                cancellation.cancel()
+                cancellation.interrupt()
+                cancellation.join()
             }
         }
         return START_NOT_STICKY
@@ -91,6 +78,34 @@ internal class DecompileService : Service() {
         scope.cancel()
         super.onDestroy()
         if (inFlight != 0) killWorker()
+    }
+
+    // A sleeping thread avoids resuming coroutine continuations while the engine exhausts the heap.
+    private fun watchCancellation(id: UUID): Thread = thread(isDaemon = true, name = "DecompileCancellation") {
+        try {
+            while (!Thread.currentThread().isInterrupted) {
+                Thread.sleep(CANCEL_POLL_MS)
+                try {
+                    // Decompilers can ignore interrupts, so cancellation stops the worker process.
+                    store.killIfCancelling(id, ::killWorker)
+                } catch (error: IOException) {
+                    if (!Thread.currentThread().isInterrupted) Log.w(TAG, "Could not check cancellation", error)
+                }
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (_: OutOfMemoryError) {
+            exitAfterHeapExhaustion(id)
+        }
+    }
+
+    private fun exitAfterHeapExhaustion(id: UUID) {
+        try {
+            runCatching { store.recordMemoryFailure(id) }
+            Log.w(TAG, "Decompilation exceeded the worker heap")
+        } finally {
+            killWorker()
+        }
     }
 
     private fun launchRequest(startId: Int, operation: () -> Unit) {
