@@ -60,6 +60,7 @@ import com.njlabs.showjava.inspection.InspectionArea
 import com.njlabs.showjava.inspection.InspectionComparisonCandidate
 import com.njlabs.showjava.inspection.InspectionEvidence
 import com.njlabs.showjava.inspection.InspectionJson
+import com.njlabs.showjava.inspection.InspectionOrigin
 import com.njlabs.showjava.inspection.InspectionReport
 import com.njlabs.showjava.ui.AppGlyph
 import com.njlabs.showjava.ui.AppIcon
@@ -80,6 +81,7 @@ private enum class ReportPage(@StringRes val title: Int, val area: InspectionAre
     COVERAGE(R.string.inspection_coverage),
     PACKAGE(R.string.inspection_package_and_splits, InspectionArea.PACKAGE),
     PERMISSIONS(R.string.inspection_permissions_and_entry_points, InspectionArea.PERMISSIONS),
+    CURRENT_PERMISSIONS(R.string.inspection_current_permissions),
     CONFIGURATION(R.string.inspection_configuration_and_network, InspectionArea.CONFIGURATION),
     BYTECODE(R.string.inspection_bytecode, InspectionArea.BYTECODE),
     EVIDENCE(R.string.inspection_finding),
@@ -95,6 +97,7 @@ private enum class ReportPage(@StringRes val title: Int, val area: InspectionAre
 @Composable
 internal fun InspectionReportScreen(
     report: InspectionReport,
+    origin: InspectionOrigin?,
     onBack: () -> Unit,
     comparisons: List<InspectionComparisonCandidate> = emptyList(),
     loadComparison: suspend (UUID) -> InspectionReport? = { null },
@@ -127,6 +130,7 @@ internal fun InspectionReportScreen(
         if (selectedItem != null || page == ReportPage.COMPARE) stateHolder.removeState(stateKey)
         page = when (page) {
             ReportPage.OVERVIEW -> return onBack()
+            ReportPage.CURRENT_PERMISSIONS -> ReportPage.PERMISSIONS
             ReportPage.EVIDENCE, ReportPage.FACT, ReportPage.PART -> detailParent
             ReportPage.COMPARE -> if (comparisonId != null) {
                 comparisonId = null
@@ -229,6 +233,9 @@ internal fun InspectionReportScreen(
             }
             val activePage = page
             stateHolder.SaveableStateProvider(stateKey) {
+                val currentPermissions = if (activePage == ReportPage.CURRENT_PERMISSIONS) {
+                    rememberCurrentPermissions(report, origin)
+                } else null
                 val comparison = if (activePage == ReportPage.COMPARE && comparisonId != null) {
                     rememberComparison(report, comparisonId.orEmpty(), loadComparison)
                 } else {
@@ -256,10 +263,14 @@ internal fun InspectionReportScreen(
                         ReportPage.COVERAGE -> coverageContent(index) { openDetail(ReportPage.PART, it) }
                         ReportPage.PACKAGE -> packageContent(index, { openDetail(ReportPage.FACT, it) },
                             { openDetail(ReportPage.PART, it) }, ::showMessage)
-                        ReportPage.PERMISSIONS, ReportPage.CONFIGURATION, ReportPage.BYTECODE -> areaContent(
-                            index, requireNotNull(activePage.area), { openDetail(ReportPage.FACT, it) },
-                            { openDetail(ReportPage.EVIDENCE, it) }, ::openReference,
-                        )
+                        ReportPage.PERMISSIONS, ReportPage.CONFIGURATION, ReportPage.BYTECODE -> {
+                            if (activePage == ReportPage.PERMISSIONS) {
+                                currentPermissionsLink { page = ReportPage.CURRENT_PERMISSIONS }
+                            }
+                            areaContent(index, requireNotNull(activePage.area), { openDetail(ReportPage.FACT, it) },
+                                { openDetail(ReportPage.EVIDENCE, it) }, ::openReference)
+                        }
+                        ReportPage.CURRENT_PERMISSIONS -> currentPermissionsContent(currentPermissions, ::showMessage)
                         ReportPage.EVIDENCE -> selectedItem?.let(report.findings::getOrNull)?.let { finding ->
                             evidenceContent(index, finding, ::openReference, javaAction)
                         }
