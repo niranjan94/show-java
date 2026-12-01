@@ -8,13 +8,17 @@ import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.njlabs.showjava.R
+import com.njlabs.showjava.jobs.JobEngine
+import com.njlabs.showjava.storage.InputFormat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -23,6 +27,13 @@ import java.io.IOException
 private val themeKey = stringPreferencesKey("theme")
 private val legacyDarkMode = booleanPreferencesKey("darkMode")
 private val showSystemAppsKey = booleanPreferencesKey("showSystemApps")
+private val codeTextSizeKey = intPreferencesKey("codeTextSize")
+private val wrapLinesKey = booleanPreferencesKey("wrapLines")
+private val lineNumbersKey = booleanPreferencesKey("lineNumbers")
+private val syntaxHighlightingKey = booleanPreferencesKey("syntaxHighlighting")
+private val defaultJarEngineKey = stringPreferencesKey("defaultJarEngine")
+private val showWorkerMemoryKey = booleanPreferencesKey("showWorkerMemory")
+private const val DEFAULT_CODE_TEXT_SIZE = 14
 private val Context.showJavaPreferences by preferencesDataStore(
     name = "show_java_preferences",
     produceMigrations = { context ->
@@ -36,16 +47,28 @@ internal enum class AppTheme(val label: Int) {
     DARK(R.string.theme_dark),
 }
 
+internal val codeTextSizes = listOf(12, 14, 16, 18, 20)
+
+internal data class ReaderPreferences(
+    val textSize: Int = DEFAULT_CODE_TEXT_SIZE,
+    val wrapLines: Boolean = true,
+    val lineNumbers: Boolean = true,
+    val syntaxHighlighting: Boolean = true,
+)
+
 internal data class PreferencesUiState(
     val theme: AppTheme = AppTheme.SYSTEM,
     val showSystemApps: Boolean = false,
+    val reader: ReaderPreferences = ReaderPreferences(),
+    val defaultJarEngine: JobEngine = JobEngine.CFR,
+    val showWorkerMemory: Boolean = false,
 )
 
 internal class PreferencesViewModel(application: Application) : AndroidViewModel(application) {
     private val store = application.showJavaPreferences
     private val mutableWriteFailed = MutableStateFlow(false)
     val writeFailed = mutableWriteFailed.asStateFlow()
-    val preferences = store.data
+    private val storedPreferences = store.data
         .catch { error ->
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
@@ -57,15 +80,47 @@ internal class PreferencesViewModel(application: Application) : AndroidViewModel
                     false -> AppTheme.LIGHT
                     else -> AppTheme.SYSTEM
                 }
-            PreferencesUiState(theme, values[showSystemAppsKey] == true)
+            val engine = JobEngine.entries.firstOrNull {
+                it.name == values[defaultJarEngineKey] && it.supports(InputFormat.JAR)
+            } ?: JobEngine.CFR
+            PreferencesUiState(
+                theme = theme,
+                showSystemApps = values[showSystemAppsKey] == true,
+                reader = ReaderPreferences(
+                    textSize = (values[codeTextSizeKey] as? Int)?.takeIf { it in codeTextSizes } ?: DEFAULT_CODE_TEXT_SIZE,
+                    wrapLines = values[wrapLinesKey] != false,
+                    lineNumbers = values[lineNumbersKey] != false,
+                    syntaxHighlighting = values[syntaxHighlightingKey] != false,
+                ),
+                defaultJarEngine = engine,
+                showWorkerMemory = values[showWorkerMemoryKey] == true,
+            )
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PreferencesUiState())
+    val preferences = storedPreferences.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesUiState())
+
+    suspend fun readPreferences(): PreferencesUiState = storedPreferences.first()
 
     fun setTheme(theme: AppTheme) = write { store.edit { it[themeKey] = theme.name } }
 
     fun setShowSystemApps(showSystemApps: Boolean) = write {
         store.edit { it[showSystemAppsKey] = showSystemApps }
     }
+
+    fun setCodeTextSize(size: Int) {
+        if (size in codeTextSizes) write { store.edit { it[codeTextSizeKey] = size } }
+    }
+
+    fun setWrapLines(enabled: Boolean) = write { store.edit { it[wrapLinesKey] = enabled } }
+
+    fun setLineNumbers(enabled: Boolean) = write { store.edit { it[lineNumbersKey] = enabled } }
+
+    fun setSyntaxHighlighting(enabled: Boolean) = write { store.edit { it[syntaxHighlightingKey] = enabled } }
+
+    fun setDefaultJarEngine(engine: JobEngine) {
+        if (engine.supports(InputFormat.JAR)) write { store.edit { it[defaultJarEngineKey] = engine.name } }
+    }
+
+    fun setShowWorkerMemory(enabled: Boolean) = write { store.edit { it[showWorkerMemoryKey] = enabled } }
 
     private fun write(change: suspend () -> Unit) {
         viewModelScope.launch {

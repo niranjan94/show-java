@@ -3,12 +3,9 @@
     <string name="app_name">Show Java</string>
     <string name="privacy_policy">Privacy policy</string>
     <string name="privacy_policy_unavailable">Unable to open the privacy policy.</string>
-    <string name="privacy_policy_close">Close</string>
     <string name="input_choose">Choose a file</string>
-    <string name="input_formats">APK, JAR, DEX, or legacy ODEX</string>
     <string name="input_loading">Checking for a saved file…</string>
     <string name="input_copying">Copying file…</string>
-    <string name="input_staged">Stored on this device · %1$s</string>
     <string name="input_unsupported">Choose an APK, JAR, DEX, or legacy ODEX file.</string>
     <string name="input_malformed">The file is incomplete or does not match its format.</string>
     <string name="input_too_large">Choose a file that is %1$s or smaller.</string>
@@ -19,27 +16,16 @@
     <string name="installed_loading">Finding launchable apps…</string>
     <string name="installed_unavailable">Unable to list installed apps.</string>
     <string name="installed_empty">No launchable apps found.</string>
-    <string name="installed_base_apk">Only the base APK is imported. You can choose an APK file separately.</string>
     <string name="engine_selection">Decompiler</string>
     <string name="engine_cfr" translatable="false">CFR</string>
     <string name="engine_jadx" translatable="false">JADX</string>
     <string name="engine_vineflower" translatable="false">Vineflower</string>
-    <string name="job_start">Decompile with %1$s</string>
-    <string name="job_cancel">Cancel decompilation</string>
     <string name="job_odex_unsupported">Legacy ODEX decompilation is currently unsupported.</string>
     <string name="job_preparing">Preparing the file…</string>
-    <string name="job_queued">Starting decompilation of %1$s…</string>
-    <string name="job_running">Decompiling %1$s with %2$s…</string>
-    <string name="job_cancelling">Cancelling decompilation of %1$s…</string>
-    <string name="job_succeeded">Decompiled %1$s.</string>
     <string name="job_failed">%2$s could not decompile %1$s. Check the file and available storage, then try again.</string>
-    <string name="job_out_of_memory">Not enough memory to decompile %1$s with %2$s.</string>
     <string name="job_start_failed">Could not start decompiling %1$s. Open the app and try again.</string>
-    <string name="job_cancelled">Decompilation of %1$s was cancelled.</string>
-    <string name="job_interrupted">Decompilation of %1$s was interrupted. Start it again to retry.</string>
     <string name="job_state_unavailable">Unable to read saved decompilation status.</string>
     <string name="job_action_failed">Unable to update the decompilation job. Check available storage and try again.</string>
-    <string name="job_last_result">Last completed result · %1$s</string>
     <string name="job_notification_channel">Decompilation jobs</string>
     <string name="job_notification_working">Decompiling Java source offline</string>
     <string name="job_enable_notifications">Enable job notifications</string>

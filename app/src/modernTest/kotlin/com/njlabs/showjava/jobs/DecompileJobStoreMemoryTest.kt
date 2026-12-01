@@ -23,6 +23,7 @@ class DecompileJobStoreMemoryTest {
         val priorSource = priorDirectory.resolve("Prior.java")
         priorSource.writeText("class Prior {}")
         val jobDirectory = root.resolve(jobId.toString()).apply { mkdir() }
+        jobDirectory.resolve("input.jar").writeBytes(byteArrayOf(1))
         val prior = JSONObject().put("id", priorId.toString()).put("inputName", "prior.jar")
             .put("fileCount", 1)
         val queued = JSONObject().put("id", jobId.toString()).put("inputName", "large.jar")
@@ -42,6 +43,7 @@ class DecompileJobStoreMemoryTest {
         assertFalse(jobDirectory.exists())
         val snapshot = store.snapshot()
         assertEquals(JobPhase.OUT_OF_MEMORY, snapshot.job?.phase)
+        assertEquals(JobStage.DECOMPILING, snapshot.job?.stage)
         assertEquals(listOf(priorId), snapshot.results.map { it.id })
         assertEquals("class Prior {}", priorSource.readText())
     }

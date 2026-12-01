@@ -119,8 +119,20 @@ class Smoke:
     def tap(self, label, **options):
         self.find(label, click=True, **options)
 
+    def go_to_line(self, line):
+        self.tap("Source actions")
+        self.tap("Go to line…")
+        self.find("Go")
+        field = next(node for node in self.ui().iter("node") if node.get("class") == "android.widget.EditText")
+        left, top, right, bottom = map(int, re.findall(r"\d+", field.attrib["bounds"]))
+        self.adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+        self.adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *["KEYCODE_DEL"] * len(field.get("text", "")))
+        self.adb("shell", "input", "text", str(line))
+        self.tap("Go")
+
     def launch(self):
         self.adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        self.tap("App options")
         self.tap("Legacy history")
 
     def choose(self, folder, *segments):
@@ -172,10 +184,10 @@ class Smoke:
         for label in ("src", "java", "Example.java"):
             self.tap(label)
         self.find("// First page marker")
-        self.tap("Next page")
-        self.find("// Second page marker")
-        self.tap("Previous page")
-        self.find("// First page marker")
+        self.go_to_line(102)
+        self.find("// Second page marker", contains=True)
+        self.go_to_line(1)
+        self.find("// First page marker", contains=True)
         for _ in range(4):
             self.tap("Back")
         self.tap("Resources fixture", contains=True)
@@ -190,7 +202,7 @@ class Smoke:
         for label in ("src", "assets", "data.bin"):
             self.tap(label)
         self.find("Binary preview of the first 256 bytes")
-        self.find("00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f")
+        self.find("00 01 02 03 04 05 06 07  │........│", contains=True)
         for _ in range(4):
             self.tap("Back")
         self.tap("Mixed fixture", contains=True)

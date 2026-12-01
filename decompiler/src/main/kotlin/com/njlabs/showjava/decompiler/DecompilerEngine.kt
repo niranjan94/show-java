@@ -14,7 +14,13 @@ data class DecompilerRequest(
     val format: InputFormat,
     val sourceDirectory: File,
     val workDirectory: File,
-)
+    val splitApks: List<File> = emptyList(),
+    val onClassProgress: ((processed: Int, total: Int) -> Unit)? = null,
+) {
+    init {
+        require(splitApks.isEmpty() || format == InputFormat.APK) { "Only APK inputs can have splits" }
+    }
+}
 
 interface DecompilerEngine {
     val version: String

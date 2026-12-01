@@ -9,7 +9,7 @@ Show Java is an ad-free, offline APK, JAR, and DEX decompiler for Android 10 and
 | APK and raw DEX | JADX 1.5.6 |
 | JAR | CFR 0.152 by default, JADX 1.5.6, or Vineflower 1.12.0 |
 
-Choose a file through Android's document picker, open or share a supported file from another app, or select the base APK of a visible installed app. Browse the resulting Java in the app and export it as a ZIP to a location you choose.
+Choose a file through Android's document picker, open or share a supported file from another app, or choose a visible launchable app directly. Show Java processes the base APK and splits currently installed for that app together. Browse the resulting Java in the app and export it as a ZIP to a location you choose.
 
 Result History keeps the newest result and up to nine older results sharing 256 MiB. Open results can defer cleanup. Legacy History can open an existing `show-java/sources` folder in place with a read-only grant.
 
@@ -23,7 +23,7 @@ Use JDK 17 and the Android SDK 37.1 platform. The Gradle wrapper builds the debu
 ./gradlew assembleDebug bundleRelease
 ```
 
-The app includes its privacy policy for offline viewing. [Privacy policy](app/src/modern/assets/privacy-policy.txt)
+Settings includes the privacy policy for offline viewing. [Privacy policy](app/src/modern/assets/privacy-policy.txt)
 
 ## Contributing to ShowJava
 

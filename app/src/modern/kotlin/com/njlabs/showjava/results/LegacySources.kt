@@ -56,31 +56,36 @@ internal class LegacyTree(private val resolver: ContentResolver, private val tre
             val queries = Queries(checkActive)
             val children = queries.browse(result, relative)
             val ordered = children.asSequence()
-                .filter { anchor == null || if (previousPage) it.name < anchor else it.name > anchor }
-                .sortedBy { it.name }
                 .map { SourceEntry(it.name, it.directory) }
+                .filter { anchor == null || if (previousPage) it.pageKey < anchor else it.pageKey > anchor }
+                .sortedBy(SourceEntry::pageKey)
                 .toList()
             val more = ordered.size > DIRECTORY_PAGE_SIZE
             DirectoryPage(
                 if (previousPage) ordered.takeLast(DIRECTORY_PAGE_SIZE) else ordered.take(DIRECTORY_PAGE_SIZE),
                 hasPrevious = if (previousPage) more else anchor != null,
                 hasNext = if (previousPage) anchor != null else more,
+                totalPages = pageCount(children.size),
             )
         }
 
-        override fun readSource(relative: String, name: String, page: Long, checkActive: () -> Unit): SourcePage = readFromTree {
+        override fun openSource(relative: String, name: String, checkActive: () -> Unit): SourceDocument = readFromTree {
             val source = Queries(checkActive).browse(result, relative).singleOrNull { it.name == name && !it.directory }
                 ?: throw IOException("Legacy source is unavailable")
-            checkActive()
-            val descriptor = resolver.openFileDescriptor(documentUri(source.id), "r")
-                ?: throw IOException("Legacy source is unavailable")
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
-                val text = source.mimeType.startsWith("text/") || source.mimeType == "application/xml" ||
-                    source.name.substringAfterLast('.', "").lowercase() in TEXT_EXTENSIONS
-                if (text && descriptor.statSize >= 0) {
-                    input.channel.readTextPage(page)
+            val uri = documentUri(source.id)
+            fun <T> read(active: () -> Unit, block: (ParcelFileDescriptor.AutoCloseInputStream, Boolean) -> T): T = readFromTree {
+                active()
+                val descriptor = resolver.openFileDescriptor(uri, "r") ?: throw IOException("Legacy source is unavailable")
+                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { block(it, descriptor.statSize >= 0) }
+            }
+            val text = source.mimeType.startsWith("text/") || source.mimeType == "application/xml" ||
+                source.name.substringAfterLast('.', "").lowercase() in TEXT_EXTENSIONS
+            read(checkActive) { input, seekable ->
+                if (text && seekable) {
+                    SourceDocument.index(input.channel, checkActive, load = { page, active ->
+                        read(active) { current, _ -> current.channel.readTextPage(page.toLong()).lines }
+                    }, copy = { active -> read(active) { current, _ -> current.channel.copySourceText(active) } })
                 } else {
-                    if (page != 0L) throw IOException("Legacy source page is out of range")
                     input.readPreview(binary = !text)
                 }
             }
@@ -240,7 +245,7 @@ private fun parseLegacyMetadata(json: String, directoryName: String): LegacyMeta
 private fun String.isLegacyComponent(): Boolean =
     length in 1..255 && this != "." && this != ".." && none { it == '/' || it == '\\' || it.isISOControl() }
 
-private fun InputStream.readPreview(binary: Boolean): SourcePage {
+private fun InputStream.readPreview(binary: Boolean): SourceDocument {
     val limit = if (binary) BINARY_PREVIEW_BYTES else SOURCE_PAGE_BYTES
     val bytes = readUpTo(limit + 1)
     val truncated = bytes.size > limit
@@ -248,16 +253,21 @@ private fun InputStream.readPreview(binary: Boolean): SourcePage {
     if (!binary && truncated) {
         while (end > 0 && (bytes[end].toInt() and 0xc0) == 0x80) end--
     }
-    val lines = if (binary) {
-        (0 until end step 16).map { offset ->
-            (offset until minOf(offset + 16, end)).joinToString(" ") { index ->
+    val text = if (binary) null else String(bytes, 0, end, Charsets.UTF_8)
+    val lines = if (text == null) {
+        (0 until end step 8).map { offset ->
+            val range = offset until minOf(offset + 8, end)
+            val hex = range.joinToString(" ") { index ->
                 (bytes[index].toInt() and 0xff).toString(16).padStart(2, '0')
             }
+            val ascii = range.map { index -> (bytes[index].toInt() and 0xff).let { if (it in 32..126) it.toChar() else '.' } }
+                .joinToString("")
+            "${hex.padEnd(23)}  │$ascii│"
         }
     } else {
-        String(bytes, 0, end, Charsets.UTF_8).lines()
+        text.lines()
     }
-    return SourcePage(lines, hasNext = false, binary = binary, truncated = truncated)
+    return SourceDocument.preview(SourcePage(lines, hasNext = false, binary = binary, truncated = truncated), text?.takeUnless { truncated })
 }
 
 private fun InputStream.readUpTo(limit: Int): ByteArray {

@@ -7,6 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.SeekableByteChannel
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -23,12 +24,17 @@ internal const val DIRECTORY_PAGE_SIZE = 100
 internal const val SOURCE_PAGE_BYTES = 8 * 1024
 private const val LINE_BREAK_LOOKAHEAD = 256
 
-internal data class SourceEntry(val name: String, val directory: Boolean)
+internal data class SourceEntry(
+    val name: String, val directory: Boolean, val bytes: Long? = null, val folderFiles: Int? = null,
+) {
+    val pageKey: String get() = (if (directory) "0" else "1") + name
+}
 
 internal data class DirectoryPage(
     val entries: List<SourceEntry>,
     val hasPrevious: Boolean,
     val hasNext: Boolean,
+    val totalPages: Int? = null,
 )
 
 internal data class SourcePage(
@@ -36,11 +42,13 @@ internal data class SourcePage(
     val hasNext: Boolean,
     val binary: Boolean = false,
     val truncated: Boolean = false,
+    val nextPageLineOffset: Int = 0,
+    val totalPages: Long = 1,
 )
 
 internal interface BrowseSources {
     fun readDirectory(relative: String, anchor: String?, previousPage: Boolean, checkActive: () -> Unit): DirectoryPage
-    fun readSource(relative: String, name: String, page: Long, checkActive: () -> Unit): SourcePage
+    fun openSource(relative: String, name: String, checkActive: () -> Unit): SourceDocument
 }
 
 internal class PublishedSources(private val noBackupDirectory: () -> File, private val resultId: UUID) : BrowseSources {
@@ -51,15 +59,20 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
         checkActive: () -> Unit,
     ): DirectoryPage = withDirectory(relative) { directory ->
         val entries = TreeMap<String, SourceEntry>()
+        var matchingEntries = 0
         for (entry in directory) {
             checkActive()
             val child = entry.fileName
             val name = child.toString()
-            if (anchor != null && (if (previousPage) name >= anchor else name <= anchor)) continue
             val attributes = directory.getFileAttributeView(child, BasicFileAttributeView::class.java, NOFOLLOW_LINKS)
                 .readAttributes()
             if (!attributes.isDirectory && !(attributes.isRegularFile && name.endsWith(".java"))) continue
-            entries[name] = SourceEntry(name, attributes.isDirectory)
+            matchingEntries++
+            val bytes = attributes.size().takeIf { attributes.isRegularFile }
+            val source = SourceEntry(name, attributes.isDirectory, bytes)
+            val key = source.pageKey
+            if (anchor != null && (if (previousPage) key >= anchor else key <= anchor)) continue
+            entries[key] = source
             if (entries.size > DIRECTORY_PAGE_SIZE + 1) {
                 if (previousPage) entries.pollFirstEntry() else entries.pollLastEntry()
             }
@@ -68,26 +81,37 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
         if (more) {
             if (previousPage) entries.pollFirstEntry() else entries.pollLastEntry()
         }
+        val counts = FolderCounts(checkActive)
         DirectoryPage(
-            entries.values.toList(),
+            entries.values.map { entry ->
+                if (entry.directory) entry.copy(folderFiles = counts.read(directory, component(entry.name))) else entry
+            },
             hasPrevious = if (previousPage) more else anchor != null,
             hasNext = if (previousPage) anchor != null else more,
+            totalPages = pageCount(matchingEntries),
         )
     }
 
-    override fun readSource(relative: String, name: String, page: Long, checkActive: () -> Unit): SourcePage =
+    override fun openSource(relative: String, name: String, checkActive: () -> Unit): SourceDocument =
+        withSource(relative, name, checkActive) { source ->
+            SourceDocument.index(source, checkActive, load = { page, active ->
+                withSource(relative, name, active) { it.readTextPage(page.toLong()).lines }
+            }, copy = { active -> withSource(relative, name, active) { it.copySourceText(active) } })
+        }
+
+    private fun <T> withSource(relative: String, name: String, checkActive: () -> Unit, read: (SeekableByteChannel) -> T): T =
         withDirectory(relative) { directory ->
             checkActive()
             val child = component(name)
             val attributes = directory.getFileAttributeView(child, BasicFileAttributeView::class.java, NOFOLLOW_LINKS)
                 .readAttributes()
             if (!attributes.isRegularFile || !name.endsWith(".java")) throw IOException("Invalid Java source")
-            directory.newByteChannel(child, setOf(READ, NOFOLLOW_LINKS)).use { it.readTextPage(page) }
+            directory.newByteChannel(child, setOf(READ, NOFOLLOW_LINKS)).use(read)
         }
 
-    fun writeZip(zip: ZipOutputStream, expectedFileCount: Int, checkActive: () -> Unit) {
+    fun writeZip(zip: ZipOutputStream, expectedFileCount: Int, onFileWritten: () -> Unit, checkActive: () -> Unit) {
         openDirectory("").use { root ->
-            val fileCount = writeDirectory(root, "", zip, ByteBuffer.allocate(64 * 1024), checkActive)
+            val fileCount = writeDirectory(root, "", zip, ByteBuffer.allocate(64 * 1024), onFileWritten, checkActive)
             if (fileCount != expectedFileCount) throw IOException("Published source count changed")
         }
     }
@@ -129,6 +153,7 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
         prefix: String,
         zip: ZipOutputStream,
         buffer: ByteBuffer,
+        onFileWritten: () -> Unit,
         checkActive: () -> Unit,
     ): Int {
         var fileCount = 0
@@ -144,7 +169,7 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
                 zip.putNextEntry(ZipEntry("$path/"))
                 zip.closeEntry()
                 fileCount += directory.newDirectoryStream(child, NOFOLLOW_LINKS).use {
-                    writeDirectory(it, "$path/", zip, buffer, checkActive)
+                    writeDirectory(it, "$path/", zip, buffer, onFileWritten, checkActive)
                 }
             } else {
                 if (!attributes.isRegularFile || !name.endsWith(".java")) throw IOException("Invalid Java source")
@@ -160,6 +185,7 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
                     zip.closeEntry()
                 }
                 fileCount++
+                onFileWritten()
             }
         }
         return fileCount
@@ -173,18 +199,56 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
     }
 }
 
-internal fun SeekableByteChannel.readTextPage(page: Long): SourcePage {
-    val size = size()
-    if (page !in 0..((size - 1).coerceAtLeast(0) / SOURCE_PAGE_BYTES)) {
+private class FolderCounts(private val checkActive: () -> Unit) {
+    // Counting is optional metadata, with one traversal budget shared by the displayed page.
+    private var remaining = 2_048
+
+    fun read(parent: SecureDirectoryStream<Path>, name: Path): Int? {
+        if (remaining <= 0) return null
+        return try {
+            parent.newDirectoryStream(name, NOFOLLOW_LINKS).use { count(it, depth = 0) }
+        } catch (_: IOException) {
+            null
+        } catch (_: DirectoryIteratorException) {
+            null
+        }
+    }
+
+    private fun count(directory: SecureDirectoryStream<Path>, depth: Int): Int? {
+        if (depth >= 32) return null
+        var files = 0
+        for (entry in directory) {
+            checkActive()
+            if (remaining-- <= 0) return null
+            val name = entry.fileName
+            val attributes = directory.getFileAttributeView(name, BasicFileAttributeView::class.java, NOFOLLOW_LINKS).readAttributes()
+            if (attributes.isDirectory) {
+                files += directory.newDirectoryStream(name, NOFOLLOW_LINKS).use { count(it, depth + 1) } ?: return null
+            } else if (attributes.isRegularFile && name.toString().endsWith(".java")) {
+                files++
+            }
+        }
+        return files
+    }
+}
+
+internal fun SeekableByteChannel.readTextPage(page: Long, size: Long = size()): SourcePage {
+    val totalPages = (size - 1).coerceAtLeast(0) / SOURCE_PAGE_BYTES + 1
+    if (page !in 0 until totalPages) {
         throw IOException("Source page is out of range")
     }
     val offset = page * SOURCE_PAGE_BYTES
     val start = pageBoundary(offset, size)
     val end = pageBoundary(offset + minOf(size - offset, SOURCE_PAGE_BYTES.toLong()), size)
     val text = readBytes(start, (end - start).toInt()).toString(Charsets.UTF_8)
-    val visibleText = if (end < size) text.removeSuffix("\n").removeSuffix("\r") else text
-    return SourcePage(visibleText.lines(), end < size)
+    val hasNext = end < size
+    val visibleText = if (hasNext) text.removeSuffix("\n").removeSuffix("\r") else text
+    val lines = visibleText.lines()
+    val nextPageLineOffset = if (visibleText.length < text.length) lines.size else lines.lastIndex
+    return SourcePage(lines, hasNext, nextPageLineOffset = nextPageLineOffset, totalPages = totalPages)
 }
+
+internal fun pageCount(entries: Int): Int = (entries - 1).coerceAtLeast(0) / DIRECTORY_PAGE_SIZE + 1
 
 private fun SeekableByteChannel.pageBoundary(offset: Long, size: Long): Long {
     if (offset == 0L || offset == size) return offset

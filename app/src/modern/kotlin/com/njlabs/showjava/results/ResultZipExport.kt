@@ -26,6 +26,7 @@ internal suspend fun exportResultZip(
     sources: PublishedSources,
     fileCount: Int,
     cancellation: CancellationSignal,
+    onFileWritten: () -> Unit,
 ): ZipExportOutcome {
     if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.isNullOrBlank()) {
         return ZipExportOutcome.FAILED
@@ -42,7 +43,7 @@ internal suspend fun exportResultZip(
                 val descriptor = resolver.openFileDescriptor(uri, "wt", cancellation)
                     ?: throw IOException("ZIP destination is unavailable")
                 ZipOutputStream(BufferedOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(descriptor))).use { zip ->
-                    sources.writeZip(zip, fileCount, ::checkActive)
+                    sources.writeZip(zip, fileCount, onFileWritten, ::checkActive)
                     checkActive()
                     zip.finish()
                     zip.flush()

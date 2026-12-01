@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_files">Files</string>
+    <string name="reader_result_metadata">%1$s · %2$s</string>
+    <string name="reader_wrap_lines">Wrap lines</string>
+    <string name="reader_export_zip">Export ZIP</string>
+    <string name="reader_page">Page %1$d</string>
+    <string name="reader_page_count">%1$d of %2$d</string>
+    <string name="reader_actions">Source actions</string>
+    <string name="reader_go_to_line">Go to line…</string>
+    <string name="reader_copy_file">Copy file</string>
+    <string name="reader_copy_limit">This file is too large to copy in full. Select a passage or export the sources.</string>
+    <string name="reader_copy_failed">Unable to copy this file.</string>
+    <string name="reader_copied">File copied.</string>
+    <string name="reader_viewer_settings">Viewer settings</string>
+    <string name="reader_line_number">Line number</string>
+    <string name="reader_line_bounds">Enter a line from 1 to %1$,d.</string>
+    <string name="reader_go">Go</string>
+    <string name="reader_line_position">Line %1$,d</string>
+    <string name="reader_line_range">Lines %1$,d–%2$,d of %3$,d</string>
+</resources>

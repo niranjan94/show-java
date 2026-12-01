@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_about">About</string>
+    <string name="settings_about_summary">Privacy policy, licences, report a problem</string>
+    <string name="settings_source_viewer">Source viewer</string>
+    <string name="settings_reader_summary">%1$d sp · %2$s · %3$s</string>
+    <string name="settings_wrap_on">wrap on</string>
+    <string name="settings_wrap_off">wrap off</string>
+    <string name="settings_line_numbers_on">line numbers</string>
+    <string name="settings_line_numbers_off">line numbers off</string>
+    <string name="settings_decompilation">Decompilation</string>
+    <string name="settings_jar_summary">JAR default: %1$s</string>
+    <string name="settings_apps_and_storage">Apps &amp; storage</string>
+    <string name="settings_apps_and_storage_hint">App picker, saved results and legacy folders</string>
+    <plurals name="settings_result_count">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <string name="settings_storage_summary">%1$s · %2$s of %3$s MiB</string>
+    <string name="settings_licenses">Open-source licences</string>
+    <string name="settings_report_problem">Report a problem</string>
+    <string name="settings_code_text_size">Code text size (sp)</string>
+    <string name="settings_number" translatable="false">%1$d</string>
+    <string name="settings_wrap_lines">Wrap lines</string>
+    <string name="settings_wrap_lines_hint">Fit code to the screen instead of scrolling sideways</string>
+    <string name="settings_line_numbers">Line numbers</string>
+    <string name="settings_syntax_highlighting">Java syntax highlighting</string>
+    <string name="settings_preview">Preview</string>
+    <string name="settings_defaults">Default for JAR files</string>
+    <string name="settings_engine_cfr_detail">Fast, readable output</string>
+    <string name="settings_engine_jadx_detail">Same engine as APKs</string>
+    <string name="settings_engine_vineflower_detail">Modern Java output · uses more memory</string>
+    <string name="settings_apk_dex_engine">APKs, apps and DEX files</string>
+    <string name="settings_apk_dex_engine_hint">Always JADX</string>
+    <string name="settings_notifications">Job notifications</string>
+    <string name="settings_notifications_hint">Opens Android settings</string>
+    <string name="settings_worker_memory">Show worker memory</string>
+    <string name="settings_worker_memory_hint">Applies to jobs you start next</string>
+    <string name="settings_installed_apps">Installed apps</string>
+    <string name="settings_system_apps_hint">Include visible system apps in the picker</string>
+    <string name="settings_saved_sources">Saved sources</string>
+    <string name="settings_manage_results">Manage saved results</string>
+    <string name="settings_manage_results_hint">Browse, export, or delete individual results</string>
+    <string name="settings_legacy_history_hint">Open sources saved by older versions</string>
+    <string name="settings_external_unavailable">Unable to open this app or system screen.</string>
+    <string name="settings_included_licenses">Included licences</string>
+    <string name="settings_license_notices">Third-party notices</string>
+    <string name="settings_license_jadx_notice">JADX notices</string>
+    <string name="settings_license_vineflower_notice">Vineflower notices</string>
+    <string name="settings_license_slf4j">SLF4J</string>
+    <string name="settings_license_desugar">Desugar JDK Libraries</string>
+    <string name="settings_license_desugar_assembly">Desugar JDK Libraries assembly exception</string>
+    <string name="settings_license_desugar_info">Desugar JDK Libraries additional notices</string>
+    <string name="settings_license_datastore">DataStore protobuf licence</string>
+    <string name="settings_document_loading">Opening document…</string>
+    <string name="settings_license_unavailable">Unable to open this licence.</string>
+</resources>

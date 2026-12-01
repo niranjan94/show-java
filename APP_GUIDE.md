@@ -1,0 +1,84 @@
+# Show Java app guide
+
+Show Java reconstructs Java source from Android apps and compiled files on Android 10 and newer. You can pick an installed app, open a file, browse the generated source, and save it as a ZIP. Decompilation runs on your device and works offline. The app is ad-free and requires no account.
+
+## Supported inputs
+
+| Input | How to open it | Decompiler |
+| --- | --- | --- |
+| An installed Android app | **Choose an installed app** | JADX |
+| An APK file or raw DEX file | **Choose a file**, or use **Open with** or **Share** in another app when Android offers Show Java | JADX |
+| A JAR file | **Choose a file**, or use **Open with** or **Share** in another app when Android offers Show Java | CFR by default, with JADX and Vineflower also available |
+
+The installed-app picker imports the base APK and any split APKs currently installed for that app. These can include code from feature modules and device-specific resources. Show Java analyzes the installed parts together, so the generated Java can include references between the base app and its features. Features that Android downloads on demand are included once they are installed on the device.
+
+The input limit is 2 GiB, combined across all APK parts for an installed app. New results contain reconstructed Java. Split-only resource names can remain unresolved, and full APK resource extraction and legacy ODEX decompilation are unsupported in this version.
+
+## Decompile workspace
+
+**Decompile** is the home screen. Use **Choose an installed app** to pick an app directly, or **Choose a file** to open Android's document picker. **Ready to decompile** shows the selected input's name, size, and format. For an installed app, it can also show the package name and the APK parts copied from the device. Use **Change** to select another input. If the new import fails, the workspace keeps the previous selection.
+
+When you open or share a file from another app, Show Java prepares it in the workspace so you can review the selection before starting the job.
+
+For a JAR, tap the engine shown under **Decompiler**, choose CFR, JADX, or Vineflower in the **Choose a decompiler** sheet, and tap **Done**. This choice applies to the staged JAR. Set the default for future JARs in Settings. APKs, installed apps, and raw DEX files automatically use JADX.
+
+Tap **Decompile** to start. The job screen shows when the app is preparing the input, starting, decompiling, or saving sources. JADX jobs can show the number of classes processed once the engine has loaded its class list. You can leave the app while the job runs or tap **Cancel** to stop it. Show Java runs one decompilation at a time. On Android 13 and newer, **Enable job notifications** appears when notifications are disabled. If you enabled **Show worker memory** before starting, the screen can also display the worker's Java heap usage and limit.
+
+After a successful job, **Decompiled** shows the number of Java files and the processing time when available. Tap **Open files** to browse the result, **Export ZIP** to save it, **View history** to see saved results, or **Choose another input** to start with a new file or installed app. Open **App options → Use current input again** to rerun the same input. The menu also opens **Settings** and **Legacy history**.
+
+### Retry an import or decompilation
+
+- When storage is low, free space on the device and select the input or start the job again, depending on where it stopped.
+- If the installed app changed during copying, select it again to import its current APKs.
+- If a job is interrupted, tap **Decompile** again to retry. The workspace can show the last processing step.
+- If Vineflower runs out of memory on the selected JAR, tap **Use CFR and retry**. The workspace may suggest a smaller input for other memory failures.
+
+Completed results remain available after a failed, cancelled, or interrupted job.
+
+## Installed apps picker
+
+Open **Choose an installed app** from the workspace, the **Change** menu, or **Choose another input**. Search by app name or package name, clear the search with the **X** inside the search field, or turn on **Show system apps** to include visible system apps. The list covers launchable apps Android makes visible in your current profile. Tap a row to import that app and return to the workspace, or close the sheet to keep the current selection.
+
+## Result history
+
+Open **View history** from the workspace or **Manage saved results** under **Settings → Apps & storage**. **History** lists completed results newest first, with their Java file count and available details such as engine, size, and date. Tap a result to browse or export it.
+
+To remove a result, open its options menu, tap **Delete**, and confirm. Close the result and finish any active export if the app says it is in use. **Legacy history** at the bottom opens results saved by older versions.
+
+Show Java keeps the newest result plus up to nine older results sharing 256 MiB. An open result or active export can temporarily defer cleanup. Export a ZIP when you want to keep a copy outside the app's history.
+
+## Source and file viewer
+
+Open a result and tap a folder or `.java` file in **Files**. On a narrow screen, the folder and source views appear one at a time. Use **Back** to close the file, move up a folder, or leave the result. On wide screens, the file list and source appear side by side, with the open file highlighted in the list.
+
+Use **Previous page** and **Next page** in long file lists. Source text scrolls continuously. Drag the scrollbar for large jumps or open **Source actions → Go to line…** to enter a line number. Long-press to select text, or use **Copy file** to copy a text file up to 256 KiB. Use **Wrap lines** in the toolbar to fit code to the screen or scroll horizontally. Open **Viewer settings** from the same menu to change text size, line numbers, and Java syntax highlighting.
+
+### Export a result as ZIP
+
+1. Tap **Export ZIP** from the completed job screen or open a result and use its export button.
+2. Android's save picker suggests a name ending in `-sources.zip`. Choose a location and change the name if needed, then tap **Save**.
+3. Keep the result open until **ZIP saved.** appears. The progress bar and bottom status show how many files have been written. The archive contains the result's Java files and folder structure. Tap **Cancel** to stop writing the ZIP.
+
+If the app reports an incomplete ZIP after a cancellation or error, check the destination and remove the partial file before trying again.
+
+## Legacy history
+
+Open **Legacy history** from **App options**, **Result history**, or **Settings → Apps & storage**. Tap **Choose history folder** and grant read access to your existing `show-java/sources` folder or its `show-java` parent. Show Java remembers one valid folder across sessions. Use the same action to switch folders or restore access.
+
+Tap a listed result to browse its Java, XML, or other files. Legacy history opens the original files in place with read-only access. It offers text and binary previews. When a document provider cannot open a text file at a specific position, the viewer shows its first 8 KiB. Binary previews show up to 256 bytes. ZIP export and deletion are available for results created by the modern app.
+
+## Settings
+
+Open **App options → Settings**. On a wide screen the sections appear beside their controls. On a narrow screen, tap a section to open it.
+
+| Section | Actions |
+| --- | --- |
+| **Appearance** | Select **System**, **Light**, or **Dark**. New installations follow the system setting. |
+| **Source viewer** | Choose 12, 14, 16, 18, or 20 sp for code text. Toggle wrapping, line numbers, and Java syntax highlighting. The built-in example previews your changes. |
+| **Decompilation** | Set the default JAR engine, see which engine handles APK and DEX files, open Android's **Job notifications** settings, and toggle **Show worker memory** for newly started jobs. |
+| **Apps & storage** | Toggle **Show system apps**, open **Manage saved results**, or open **Legacy history**. |
+| **About** | Read the **Privacy policy** and **Open-source licences** offline. Open **Report a problem** to visit the project's GitHub issues. |
+
+## Where files are kept
+
+Show Java stores the current input copy, decompiled results, and preferences in private app storage. Selecting a different input replaces that working copy. Exported ZIPs go to the location you choose in Android's save picker, where you manage them alongside your original files. If you choose a cloud-backed location, its document provider handles storage and syncing.

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_result_options">Options for %1$s</string>
+    <string name="legacy_java_sources">Java sources</string>
+    <string name="legacy_resources">Resources</string>
+    <string name="legacy_java_resources">Java sources and resources</string>
+    <string name="installed_search">Search by name or package</string>
+    <string name="installed_clear_search">Clear search</string>
+    <string name="installed_close_picker">Close</string>
+    <string name="installed_no_matches">No apps match your search.</string>
+</resources>

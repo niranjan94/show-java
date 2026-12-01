@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import com.njlabs.showjava.MainActivity
 import com.njlabs.showjava.R
@@ -77,15 +78,27 @@ internal class DecompileService : Service() {
             return START_NOT_STICKY
         }
 
+        val sampleHeap = intent.getBooleanExtra(EXTRA_SAMPLE_HEAP, false)
         launchRequest(startId) {
-            val cancellation = watchCancellation(id)
+            val cancellation = watchCancellation(id, sampleHeap)
             try {
-                store.run(id) { job, input, sources, work ->
+                store.run(id) { job, inputs, sources, work ->
                     val engine = job.engine.adapter
                     val format = checkNotNull(job.inputFormat.engineFormat)
                     Log.i(TAG, "ART heap ceiling: ${Runtime.getRuntime().maxMemory()} bytes")
                     Log.i(TAG, "Decompiling $format with ${job.engine.name} ${engine.version}")
-                    engine.decompile(DecompilerRequest(input, format, sources, work))
+                    var nextProgressAt = 0L
+                    engine.decompile(DecompilerRequest(inputs.first(), format, sources, work, splitApks = inputs.drop(1)) { done, total ->
+                        val now = SystemClock.elapsedRealtime()
+                        if (total > 0 && (now >= nextProgressAt || done == total)) {
+                            nextProgressAt = now + PROGRESS_UPDATE_MS
+                            try {
+                                store.recordClassProgress(id, done, total)
+                            } catch (_: IOException) {
+                                nextProgressAt = Long.MAX_VALUE
+                            }
+                        }
+                    })
                 }
             } catch (_: OutOfMemoryError) {
                 exitAfterHeapExhaustion(id)
@@ -111,13 +124,16 @@ internal class DecompileService : Service() {
     }
 
     // A sleeping thread avoids resuming coroutine continuations while the engine exhausts the heap.
-    private fun watchCancellation(id: UUID): Thread = thread(isDaemon = true, name = "DecompileCancellation") {
+    private fun watchCancellation(id: UUID, sampleHeap: Boolean): Thread = thread(isDaemon = true, name = "DecompileCancellation") {
+        var memory: WorkerMemorySampler? = null
         try {
+            if (sampleHeap) memory = WorkerMemorySampler(noBackupFilesDir.resolve(JOBS_DIRECTORY), id)
             while (!Thread.currentThread().isInterrupted) {
                 Thread.sleep(CANCEL_POLL_MS)
                 try {
                     // Decompilers can ignore interrupts, so cancellation stops the worker process.
                     store.killIfCancelling(id, ::killWorker)
+                    memory?.sample()
                 } catch (error: IOException) {
                     if (!Thread.currentThread().isInterrupted) Log.w(TAG, "Could not check cancellation", error)
                 }
@@ -126,6 +142,8 @@ internal class DecompileService : Service() {
             Thread.currentThread().interrupt()
         } catch (_: OutOfMemoryError) {
             exitAfterHeapExhaustion(id)
+        } finally {
+            memory?.close()
         }
     }
 
@@ -177,14 +195,18 @@ internal class DecompileService : Service() {
     companion object {
         const val JOBS_DIRECTORY = "decompile-jobs"
         private const val EXTRA_JOB_ID = "job-id"
+        private const val EXTRA_SAMPLE_HEAP = "sample-heap"
         private const val ACTION_REFRESH_NOTIFICATION = "com.njlabs.showjava.action.REFRESH_DECOMPILE_NOTIFICATION"
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "decompile"
         private const val CANCEL_POLL_MS = 500L
+        private const val PROGRESS_UPDATE_MS = 750L
         private const val TAG = "DecompileService"
 
-        fun start(context: Context, id: UUID) {
-            val intent = Intent(context, DecompileService::class.java).putExtra(EXTRA_JOB_ID, id.toString())
+        fun start(context: Context, id: UUID, sampleHeap: Boolean) {
+            val intent = Intent(context, DecompileService::class.java)
+                .putExtra(EXTRA_JOB_ID, id.toString())
+                .putExtra(EXTRA_SAMPLE_HEAP, sampleHeap)
             checkNotNull(context.startForegroundService(intent)) { "Decompilation service is unavailable" }
         }
 

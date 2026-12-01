@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,20 +11,23 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -37,16 +39,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.njlabs.showjava.R
+import com.njlabs.showjava.preferences.ReaderPreferences
+import com.njlabs.showjava.ui.AppGlyph
+import com.njlabs.showjava.ui.AppIcon
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,7 +56,13 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 @Composable
-internal fun LegacyHistoryScreen(viewModel: LegacyHistoryViewModel, onBack: () -> Unit) {
+internal fun LegacyHistoryScreen(
+    viewModel: LegacyHistoryViewModel,
+    onBack: () -> Unit,
+    readerPreferences: ReaderPreferences = ReaderPreferences(),
+    onWrapLinesChange: ((Boolean) -> Unit)? = null,
+    onViewerSettings: (() -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val history = state.history
     var openedName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -66,65 +73,112 @@ internal fun LegacyHistoryScreen(viewModel: LegacyHistoryViewModel, onBack: () -
     if (history != null && result != null) {
         key(history.tree, result.directoryId) {
             val sources = remember(resolver, history.tree, result) { LegacyTree(resolver, history.tree).sources(result) }
-            ResultBrowser(result.label, sources, onBack = { openedName = null })
+            ResultBrowser(
+                result.label, sources, onBack = { openedName = null },
+                readerPreferences = readerPreferences, onWrapLinesChange = onWrapLinesChange,
+                onViewerSettings = onViewerSettings,
+            )
         }
         return
     }
 
-    BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text(stringResource(R.string.result_back)) }
-            Text(
-                stringResource(R.string.legacy_history),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-            )
+    val chooseFolder = {
+        openedName = null
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        try {
+            picker.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            viewModel.pickerUnavailable()
+        } catch (_: SecurityException) {
+            viewModel.pickerUnavailable()
         }
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    }
+    val results = history?.results.orEmpty()
+    HistoryLayout(stringResource(R.string.legacy_history), onBack) {
+        LazyColumn(
+            state = scroll,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
         ) {
-            if (history == null && state.message != R.string.legacy_invalid_folder) {
-                Text(stringResource(R.string.legacy_choose_help))
-            }
-            Button(
-                enabled = !state.busy,
-                onClick = {
-                    openedName = null
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-                    )
-                    try {
-                        picker.launch(intent)
-                    } catch (_: ActivityNotFoundException) {
-                        viewModel.pickerUnavailable()
-                    } catch (_: SecurityException) {
-                        viewModel.pickerUnavailable()
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.legacy_choose_folder))
-            }
-            state.message?.let { message ->
-                Text(stringResource(message), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-        }
-        HorizontalDivider()
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll) {
-            items(history?.results.orEmpty(), key = LegacyResult::name) { entry ->
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) { openedName = entry.name }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.Center,
+            item("about") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = RoundedCornerShape(16.dp),
                 ) {
-                    Text(sourceLabel(entry.label), style = MaterialTheme.typography.bodyLarge)
-                    if (entry.label != entry.name) {
-                        Text(sourceLabel(entry.name), style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AppIcon(AppGlyph.LOCK, Modifier.size(18.dp))
+                        Text(stringResource(R.string.legacy_read_only), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                HorizontalDivider()
+            }
+            item("link") {
+                HistoryCard {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            AppIcon(AppGlyph.FOLDER, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            HistoryEntry(
+                                stringResource(R.string.legacy_folder),
+                                stringResource(
+                                    if (history != null) R.string.legacy_access_remembered
+                                    else R.string.legacy_choose_help,
+                                ),
+                                Modifier.weight(1f),
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = chooseFolder,
+                            enabled = !state.busy,
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        ) {
+                            Text(stringResource(R.string.legacy_choose_folder))
+                        }
+                    }
+                }
+            }
+            state.message?.let { message ->
+                item("status") {
+                    Row(Modifier.padding(vertical = 8.dp)) { HistoryNotice(stringResource(message), live = true) }
+                }
+            }
+            if (results.isNotEmpty()) item("divider") { Spacer(Modifier.height(12.dp)) }
+            itemsIndexed(results, key = { _, entry -> "result:${entry.name}" }) { index, entry ->
+                val type = when {
+                    entry.hasJava && entry.hasResources -> R.string.legacy_java_resources
+                    entry.hasJava -> R.string.legacy_java_sources
+                    else -> R.string.legacy_resources
+                }
+                val details = listOfNotNull(
+                    sourceLabel(entry.name).takeIf { entry.label != entry.name },
+                    stringResource(type),
+                ).joinToString(" · ")
+                val firstCorner = if (index == 0) 16.dp else 0.dp
+                val lastCorner = if (index == results.lastIndex) 16.dp else 0.dp
+                HistoryCard(RoundedCornerShape(firstCorner, firstCorner, lastCorner, lastCorner)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                            .clickable(role = Role.Button) { openedName = entry.name }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        AppIcon(
+                            if (entry.hasJava) AppGlyph.CODE else AppGlyph.FOLDER,
+                            Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        HistoryEntry(sourceLabel(entry.label), details, Modifier.weight(1f))
+                        HistoryChevron()
+                    }
+                }
             }
         }
     }

@@ -37,9 +37,10 @@ object JadxEngine : DecompilerEngine {
 
     override fun decompile(request: DecompilerRequest): Int = synchronized(lifecycleLock) {
         val output = SourceOutput(request, this)
+        require(request.splitApks.all(File::isFile)) { "APK splits must be files" }
         val temp = Files.createTempDirectory(request.workDirectory.toPath(), "jadx-").toAbsolutePath()
         val args = JadxArgs().apply {
-            setInputFile(request.input.absoluteFile)
+            setInputFiles((listOf(request.input) + request.splitApks).map(File::getAbsoluteFile))
             setRootDir(temp.toFile())
             outDirSrc = request.sourceDirectory
             threadsCount = 1
@@ -56,8 +57,11 @@ object JadxEngine : DecompilerEngine {
 
         JadxDecompiler(args).use { jadx ->
             jadx.load()
-            for (javaClass in jadx.classes) {
+            val classes = jadx.classes
+            request.onClassProgress?.invoke(0, classes.size)
+            classes.forEachIndexed { index, javaClass ->
                 output.write(javaClass.`package`, javaClass.name, javaClass.code)
+                request.onClassProgress?.invoke(index + 1, classes.size)
             }
         }
         output.finish()

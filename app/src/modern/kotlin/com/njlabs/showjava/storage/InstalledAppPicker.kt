@@ -1,35 +1,65 @@
 package com.njlabs.showjava.storage
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ListItem
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.njlabs.showjava.R
+import com.njlabs.showjava.ui.AppGlyph
+import com.njlabs.showjava.ui.AppIcon
+import com.njlabs.showjava.ui.AppInitialTile
 import kotlinx.coroutines.CancellationException
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InstalledAppPicker(
     showSystemApps: Boolean,
@@ -38,8 +68,13 @@ internal fun InstalledAppPicker(
     onSelect: (InstalledApp) -> Unit,
 ) {
     val packages = LocalContext.current.packageManager
+    val focus = LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val listHeight = (windowHeight * 0.8f - 100.dp).coerceAtLeast(120.dp)
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(packages) {
         try {
             apps = packages.launchableApps()
@@ -52,46 +87,123 @@ internal fun InstalledAppPicker(
     val installed = remember(apps, showSystemApps) {
         apps?.filter { showSystemApps || !it.isSystem }
     }
-    AlertDialog(
+    val matching = remember(installed, search) {
+        val term = search.trim()
+        installed.orEmpty().filter {
+            it.label.contains(term, ignoreCase = true) || it.packageName.contains(term, ignoreCase = true)
+        }
+    }
+    val status = when {
+        failed -> R.string.installed_unavailable
+        installed == null -> R.string.installed_loading
+        installed.isEmpty() -> R.string.installed_empty
+        matching.isEmpty() -> R.string.installed_no_matches
+        else -> null
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.installed_choose)) },
-        text = {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                        value = showSystemApps,
-                        role = Role.Switch,
-                        onValueChange = onShowSystemApps,
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        ),
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.installed_choose),
+                modifier = Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
+            )
+            IconButton(onClick = onDismiss) {
+                AppIcon(AppGlyph.CLOSE, Modifier.size(24.dp), contentDescription = stringResource(R.string.installed_close_picker))
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().heightIn(max = listHeight),
+            contentPadding = PaddingValues(bottom = 20.dp),
+        ) {
+            item("search") {
+                TextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    placeholder = { Text(stringResource(R.string.installed_search)) },
+                    shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceContainer,
+                        unfocusedContainerColor = colors.surfaceContainer,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
                     ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.installed_show_system), modifier = Modifier.weight(1f))
-                    Switch(showSystemApps, onCheckedChange = null)
-                }
-                when {
-                    failed -> Text(stringResource(R.string.installed_unavailable))
-                    installed == null -> Text(stringResource(R.string.installed_loading))
-                    installed.isEmpty() -> Text(stringResource(R.string.installed_empty))
-                    else -> {
-                        Text(stringResource(R.string.installed_base_apk), modifier = Modifier.padding(bottom = 8.dp))
-                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-                            items(installed, key = { it.packageName }) { app ->
-                                ListItem(
-                                    modifier = Modifier.clickable { onSelect(app) },
-                                    supportingContent = {
-                                        Text(app.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    },
-                                ) {
-                                    Text(app.label.ifBlank { app.packageName }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                    leadingIcon = { AppIcon(AppGlyph.SEARCH, Modifier.size(24.dp)) },
+                    trailingIcon = if (search.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { search = "" }) {
+                                AppIcon(AppGlyph.CLOSE, contentDescription = stringResource(R.string.installed_clear_search))
                             }
                         }
+                    } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                )
+            }
+            item("system") {
+                Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
+                            value = showSystemApps, role = Role.Switch, onValueChange = onShowSystemApps,
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(stringResource(R.string.installed_show_system), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Switch(showSystemApps, onCheckedChange = null)
                     }
+                    HorizontalDivider(color = colors.outlineVariant)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-        },
-    )
+            if (status != null) {
+                item("status") {
+                    Text(
+                        stringResource(status),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            items(matching, key = { "app:${it.packageName}" }) { app ->
+                InstalledAppRow(app) { onSelect(app) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstalledAppRow(app: InstalledApp, onClick: () -> Unit) {
+    val title = app.label.ifBlank { app.packageName }
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        AppInitialTile(title, app.packageName)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (title != app.packageName) {
+                Text(
+                    app.packageName, style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }

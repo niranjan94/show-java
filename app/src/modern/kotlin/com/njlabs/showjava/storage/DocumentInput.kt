@@ -2,6 +2,7 @@ package com.njlabs.showjava.storage
 
 import android.content.ContentResolver
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.os.OperationCanceledException
 import android.provider.OpenableColumns
@@ -24,24 +25,41 @@ internal fun ContentResolver.inputDocument(uri: Uri, offeredType: String? = null
         throw InputImportException(InputImportException.Reason.UNREADABLE)
     }
 
-    val name = readFromProvider {
+    val metadata = readFromProvider {
         try {
-            query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+            try {
+                queryInputMetadata(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
+            } catch (_: IllegalArgumentException) {
+                queryInputMetadata(uri, arrayOf(OpenableColumns.DISPLAY_NAME))
             }
         } catch (_: UnsupportedOperationException) {
             null
         }
     }
-    return InputDocument(name, {
-        val providerType = readFromProvider { getType(uri) }
-        if (InputFormat.fromMimeType(providerType) != null) providerType else offeredType ?: providerType
-    }) {
-        readFromProvider { openInputStream(uri) }
-            ?: throw InputImportException(InputImportException.Reason.UNREADABLE)
-    }
+    return InputDocument(
+        displayName = metadata?.first,
+        mimeType = {
+            val providerType = readFromProvider { getType(uri) }
+            if (InputFormat.fromMimeType(providerType) != null) providerType else offeredType ?: providerType
+        },
+        open = {
+            readFromProvider { openInputStream(uri) }
+                ?: throw InputImportException(InputImportException.Reason.UNREADABLE)
+        },
+        sizeBytes = metadata?.second,
+    )
 }
+
+private fun ContentResolver.queryInputMetadata(uri: Uri, columns: Array<String>): Pair<String?, Long?>? =
+    query(uri, columns, null, null, null)?.use { cursor ->
+        if (!cursor.moveToFirst()) return@use null
+        val name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            .takeIf { it >= 0 }?.let(cursor::getString)
+        val size = cursor.getColumnIndex(OpenableColumns.SIZE)
+            .takeIf { it >= 0 && cursor.getType(it) == Cursor.FIELD_TYPE_INTEGER }
+            ?.let(cursor::getLong)?.takeIf { it >= 0 }
+        name to size
+    }
 
 private inline fun <T> readFromProvider(read: () -> T): T = try {
     read()
