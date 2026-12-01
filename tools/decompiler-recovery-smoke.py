@@ -15,7 +15,7 @@ from zipfile import ZipFile
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parent
 PACKAGE = "com.njlabs.showjava"
-SOURCES = Path("app/src/modern/kotlin/com/njlabs/showjava")
+SOURCES = Path("app/src/main/kotlin/com/njlabs/showjava")
 STAGING = "no_backup/staged-input"
 JOBS = "no_backup/decompile-jobs"
 LOW_SPACE = f"{STAGING}/recovery-probe-low-space"
