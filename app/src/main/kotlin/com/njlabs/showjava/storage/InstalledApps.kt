@@ -104,7 +104,7 @@ private fun PackageManager.packageApkSnapshot(packageName: String): PackageApkSn
     return PackageApkSnapshot(info.longVersionCode, info.lastUpdateTime, files)
 }
 
-private fun ApplicationInfo.apkFiles(): List<File>? {
+internal fun ApplicationInfo.apkFiles(): List<File>? {
     val base = sourceDir?.takeIf(String::isNotBlank) ?: return null
     val paths = listOf(base) + splitSourceDirs.orEmpty()
     return paths.takeIf { it.none(String::isBlank) && it.toSet().size == it.size }?.map(::File)

@@ -48,6 +48,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.njlabs.showjava.inspection.InspectionComparisonCandidate
 import com.njlabs.showjava.inspection.InspectionEvidence
+import com.njlabs.showjava.inspection.InspectionOrigin
 import com.njlabs.showjava.inspection.InspectionReport
 import com.njlabs.showjava.inspection.ui.InspectionReportScreen
 import com.njlabs.showjava.jobs.DecompileJobStore
@@ -291,7 +292,7 @@ private fun ShowJavaScreen(
                         LaunchedEffect(current.report, javaResults) {
                             javaLinks = viewModel.loadJavaLinks(current.report, javaResults)
                         }
-                        InspectionReportScreen(current.report, { pop(route) }, comparisons, viewModel::loadInspection) { evidence ->
+                        InspectionReportScreen(current.report, current.origin, { pop(route) }, comparisons, viewModel::loadInspection) { evidence ->
                             javaLinks[evidence]?.let { link ->
                                 { push(route, OpenedResult(link.resultId.toString(), source = link.path)) }
                             }
@@ -389,7 +390,7 @@ private class ResultViewModel(id: UUID, acquireResult: (UUID) -> OpenResult?) : 
 private sealed interface InspectionSelection {
     data object Loading : InspectionSelection
     data object Unavailable : InspectionSelection
-    data class Opened(val report: InspectionReport) : InspectionSelection
+    data class Opened(val report: InspectionReport, val origin: InspectionOrigin?) : InspectionSelection
 }
 
 internal data class JavaEvidenceLink(val resultId: UUID, val path: String)
@@ -406,9 +407,9 @@ private class InspectionResultViewModel(id: UUID, acquire: (UUID) -> OpenInspect
             var lease: OpenInspection? = null
             try {
                 withContext(Dispatchers.IO) { lease = acquire(id) }
-                val report = lease?.report
-                mutableSelection.value = report?.let(InspectionSelection::Opened) ?: InspectionSelection.Unavailable
-                if (report != null) awaitCancellation()
+                mutableSelection.value = lease?.let { InspectionSelection.Opened(it.report, it.origin) }
+                    ?: InspectionSelection.Unavailable
+                if (lease != null) awaitCancellation()
             } catch (_: IOException) {
                 if (isActive) mutableSelection.value = InspectionSelection.Unavailable
             } catch (_: SecurityException) {

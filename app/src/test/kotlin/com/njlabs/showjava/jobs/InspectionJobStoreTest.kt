@@ -3,6 +3,7 @@ package com.njlabs.showjava.jobs
 import com.njlabs.showjava.inspection.FindingState
 import com.njlabs.showjava.inspection.InspectionJson
 import com.njlabs.showjava.inspection.InspectionLimitException
+import com.njlabs.showjava.inspection.InspectionOrigin
 import com.njlabs.showjava.inspection.SigningStatus
 import com.njlabs.showjava.inspection.inspectApk
 import org.json.JSONArray
@@ -41,6 +42,7 @@ class InspectionJobStoreTest {
         assertNull(restored.openResult(job))
         restored.openResult(java).use { assertNotNull(it) }
         checkNotNull(restored.openInspection(job)).use { opened ->
+            assertEquals(InspectionOrigin(null), opened.origin)
             assertEquals(2, opened.report.parts.size)
             assertTrue(opened.report.parts.all { it.signing?.status == SigningStatus.VERIFIED })
             assertTrue(opened.report.findings.any { it.state == FindingState.REVIEW })
@@ -50,6 +52,32 @@ class InspectionJobStoreTest {
         assertEquals(DeleteResultOutcome.DELETED, restored.deleteResult(job))
         assertNull(DecompileJobStore(root).openInspection(job))
         assertEquals(listOf(java), restored.snapshot().artifacts.map { it.id })
+    }
+
+    @Test
+    fun preservesInstalledOriginInHistoryAndLeavesOlderReportsWithoutOrigin() {
+        val root = temporary.newFolder()
+        val java = addJavaHistory(root, deobfuscated = true)
+        val packageName = "test.fixture.inspection"
+        val job = queue(root, installedPackage = packageName)
+        publish(DecompileJobStore(root), job)
+
+        val restored = DecompileJobStore(root)
+        checkNotNull(restored.openInspection(job)).use {
+            assertEquals(InspectionOrigin(packageName), it.origin)
+        }
+        checkNotNull(restored.openResult(java)).use {
+            assertTrue(it.result.deobfuscationEnabled)
+            assertTrue(it.result.deobfuscationMappingUsed)
+        }
+        val stateFile = root.resolve("state.json")
+        val state = JSONObject(stateFile.readText())
+        state.getJSONArray("results").getJSONObject(0).remove("installedPackage")
+        stateFile.writeText(state.toString())
+        checkNotNull(DecompileJobStore(root).openInspection(job)).use {
+            assertNull(it.origin)
+            assertEquals(packageName, it.report.packageName)
+        }
     }
 
     @Test
@@ -89,17 +117,18 @@ class InspectionJobStoreTest {
         }
     }
 
-    private fun addJavaHistory(root: File): UUID {
+    private fun addJavaHistory(root: File, deobfuscated: Boolean = false): UUID {
         val id = UUID.randomUUID()
         val source = root.resolve("$id/sources/Existing.java")
         checkNotNull(source.parentFile).mkdirs()
         source.writeText("class Existing {}")
         val previous = JSONObject().put("id", id.toString()).put("inputName", "existing.jar").put("fileCount", 1)
+        if (deobfuscated) previous.put("deobfuscationEnabled", true).put("deobfuscationMappingUsed", true)
         root.resolve("state.json").writeText(JSONObject().put("results", JSONArray(listOf(previous))).toString())
         return id
     }
 
-    private fun queue(root: File, phase: JobPhase = JobPhase.QUEUED): UUID {
+    private fun queue(root: File, phase: JobPhase = JobPhase.QUEUED, installedPackage: String? = null): UUID {
         val id = UUID.randomUUID()
         val input = root.resolve("$id/input.apks")
         input.mkdirs()
@@ -110,6 +139,7 @@ class InspectionJobStoreTest {
         val job = JSONObject().put("id", id.toString()).put("kind", "inspection").put("inputName", "Fixture")
             .put("inputFormat", "APK").put("apkCount", 2).put("inputId", UUID.randomUUID().toString())
             .put("apkPartNames", JSONArray(listOf("base.apk", "feature.apk"))).put("phase", phase.name).put("queuedAt", 0)
+            .put("installedPackage", installedPackage)
         stateFile.writeText(state.put("job", job).toString())
         return id
     }

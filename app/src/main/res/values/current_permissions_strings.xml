@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inspection_current_permissions">Current permission grants</string>
+    <string name="inspection_current_permissions_link">Check this device’s grants for the inspected app.</string>
+    <string name="inspection_current_permissions_loading">Checking the installed app…</string>
+    <string name="inspection_current_permissions_file">This inspection is from an APK file. To check current grants, inspect the app from the installed app picker.</string>
+    <string name="inspection_current_permissions_older">This report predates source tracking. Inspect the installed app again to check current grants.</string>
+    <string name="inspection_current_permissions_incomplete">This report has incomplete APK fingerprints. Inspect the installed app again to check current grants.</string>
+    <string name="inspection_current_permissions_missing">The inspected app is no longer installed or visible to Show Java.</string>
+    <string name="inspection_current_permissions_different">The installed app differs from the APKs in this report. Inspect the installed app again to check current grants.</string>
+    <string name="inspection_current_permissions_unknown">Show Java couldn’t verify the installed app or read its grants.</string>
+    <string name="inspection_current_permissions_note">Android grants on this device can change at any time. These grants are separate from manifest evidence and don’t show when an app actually uses a permission.</string>
+    <string name="inspection_current_permissions_settings">Open Android app settings</string>
+    <string name="inspection_current_permissions_settings_unavailable">Android app settings couldn’t be opened.</string>
+    <string name="inspection_current_permissions_foreground">Foreground location</string>
+    <string name="inspection_current_permissions_background">Background location</string>
+    <string name="inspection_current_permissions_empty">No requested runtime permissions were identified in this report.</string>
+    <string name="inspection_current_permissions_requested">Requested runtime permissions</string>
+    <string name="inspection_permission_granted">Granted</string>
+    <string name="inspection_permission_not_granted">Not granted</string>
+    <string name="inspection_permission_no_request">No request reported by Android</string>
+    <string name="inspection_permission_grant_unknown">Grant unavailable</string>
+    <string name="inspection_location_precise_granted">Precise granted</string>
+    <string name="inspection_location_approximate_granted">Approximate granted</string>
+</resources>

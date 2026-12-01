@@ -15,6 +15,7 @@ import com.njlabs.showjava.inspection.InspectionInput
 import com.njlabs.showjava.inspection.InspectionInputPart
 import com.njlabs.showjava.inspection.InspectionJson
 import com.njlabs.showjava.inspection.InspectionLimitException
+import com.njlabs.showjava.inspection.InspectionOrigin
 import com.njlabs.showjava.inspection.InspectionReport
 import com.njlabs.showjava.inspection.redactInspectionText
 import com.njlabs.showjava.storage.InputFormat
@@ -139,6 +140,7 @@ internal data class InspectionResult(
     val packageName: String?,
     val version: String?,
     val reviewCount: Int,
+    val origin: InspectionOrigin? = null,
 ) : PublishedArtifact
 
 internal data class JobSnapshot(val job: DecompileJob? = null, val artifacts: List<PublishedArtifact> = emptyList()) {
@@ -155,7 +157,11 @@ internal class OpenResult(val result: DecompileResult, private val release: () -
     override fun close() = release()
 }
 
-internal class OpenInspection(val report: InspectionReport, private val release: () -> Unit) : Closeable {
+internal class OpenInspection(
+    val report: InspectionReport,
+    val origin: InspectionOrigin?,
+    private val release: () -> Unit,
+) : Closeable {
     override fun close() = release()
 }
 
@@ -195,7 +201,7 @@ internal class DecompileJobStore(private val root: File, private val elapsedReal
                 it.readFully(bytes)
                 if (it.read() != -1) throw IOException("Inspection report size changed")
             }
-            OpenInspection(InspectionJson.decode(bytes), release)
+            OpenInspection(InspectionJson.decode(bytes), result.origin, release)
         } catch (error: Throwable) {
             release()
             throw error
@@ -395,6 +401,7 @@ internal class DecompileJobStore(private val root: File, private val elapsedReal
             id, redactInspectionText(report.displayName), encoded.size.toLong(), System.currentTimeMillis(),
             report.packageName?.let(::redactInspectionText), report.version?.let(::redactInspectionText),
             report.findings.count { it.state == FindingState.REVIEW },
+            InspectionOrigin(job.installedPackage),
         )
     }
 
@@ -773,6 +780,9 @@ internal class DecompileJobStore(private val root: File, private val elapsedReal
                 packageName = json.optString("packageName").ifEmpty { null },
                 version = json.optString("version").ifEmpty { null },
                 reviewCount = json.getInt("reviewCount").also { require(it >= 0) },
+                origin = if (json.has("installedPackage")) {
+                    InspectionOrigin(json.optString("installedPackage").ifEmpty { null })
+                } else null,
             )
         }
         return DecompileResult(
@@ -824,6 +834,7 @@ internal class DecompileJobStore(private val root: File, private val elapsedReal
                             }
                         is InspectionResult -> put("kind", "inspection").put("storageBytes", result.storageBytes)
                             .put("packageName", result.packageName).put("version", result.version).put("reviewCount", result.reviewCount)
+                            .put("installedPackage", result.origin?.let { it.installedPackage.orEmpty() })
                     }
                 }
         }))
