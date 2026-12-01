@@ -22,14 +22,14 @@
         <item quantity="one">+%1$d split</item>
         <item quantity="other">+%1$d splits</item>
     </plurals>
-    <string name="workspace_engine_default">JADX for apps · your default for JARs</string>
+    <string name="workspace_engine_default">JADX by default for APKs and apps · your default for JARs</string>
     <string name="workspace_engine_change">%1$s · tap to change</string>
-    <string name="workspace_engine_app">%1$s · used automatically for apps</string>
     <string name="workspace_engine_dex">%1$s · used automatically for DEX</string>
     <string name="workspace_engine_picker">Choose a decompiler</string>
-    <string name="workspace_engine_picker_detail">Applies to this JAR. Set the default for future JARs in Settings.</string>
+    <string name="workspace_engine_picker_jar_detail">Applies to this JAR. Set the default for future JARs in Settings.</string>
+    <string name="workspace_engine_picker_apk_detail">Applies to this selection. CFR and Vineflower convert DEX to JVM bytecode first.</string>
     <string name="workspace_engine_cfr_hint">Fast, readable Java source</string>
-    <string name="workspace_engine_jadx_hint">Same engine as APKs</string>
+    <string name="workspace_engine_jadx_hint">Reads Android bytecode directly</string>
     <string name="workspace_engine_vineflower_hint">Alternative for modern Java · uses more memory</string>
     <string name="workspace_done">Done</string>
     <string name="workspace_job_starting">Starting decompilation…</string>
@@ -55,7 +55,7 @@
     <string name="workspace_job_output_error">Could not save sources</string>
     <string name="workspace_job_output_detail">Show Java could not verify or save the new sources. Check available storage and try again.</string>
     <string name="workspace_job_engine_detail">Check the selected input and try again.</string>
-    <string name="workspace_job_engine_jar_detail">Check the JAR or try another decompiler.</string>
+    <string name="workspace_job_engine_choice_detail">Check the selected input or try another decompiler.</string>
     <string name="workspace_job_last_step">Last step: %1$s</string>
     <string name="workspace_job_step_starting">Starting the worker</string>
     <string name="workspace_job_step_decompiling">Decompiling</string>

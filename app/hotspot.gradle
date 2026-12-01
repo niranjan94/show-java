@@ -118,10 +118,14 @@ def workerDependencies = configurations.create('hotspotWorkerRuntime') {
 dependencies {
     add(workerCompiler.name, 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.10')
     add(workerDependencies.name, 'org.jetbrains.kotlin:kotlin-stdlib:2.4.10')
-    ['jadx-core', 'jadx-dex-input', 'jadx-java-input'].each { artifact ->
+    ['jadx-core', 'jadx-dex-input'].each { artifact ->
         add(workerDependencies.name, "io.github.skylot:${artifact}:${rootProject.jadxVersion}")
     }
+    add(workerDependencies.name, "io.github.skylot:jadx-java-input:${rootProject.jadxVersion}") {
+        exclude group: 'org.ow2.asm', module: 'asm'
+    }
     add(workerDependencies.name, "org.benf:cfr:${rootProject.cfrVersion}")
+    add(workerDependencies.name, "de.femtopedia.dex2jar:dex-translator:${rootProject.dex2jarVersion}")
     add(workerDependencies.name, project(':decompiler:vineflower'))
 }
 
@@ -139,7 +143,7 @@ def compileWorker = tasks.register('compileHotSpotWorker', CompileHotSpotWorker)
     compiler.from(workerCompiler)
     dependencies.from(workerDependencies)
     sources.from(fileTree('src/hotspotWorker/kotlin') { include '**/*.kt' })
-    sources.from(['DecompilerEngine', 'SourceOutput', 'CfrEngine', 'JadxAdapter', 'JadxDiagnostics', 'StableJadxThrows',
+    sources.from(['DecompilerEngine', 'SourceOutput', 'ApkClassJar', 'CfrEngine', 'JadxAdapter', 'JadxDiagnostics', 'StableJadxThrows',
         'VineflowerEngine'].collect {
         adapterSources.file("${it}.kt")
     })

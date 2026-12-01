@@ -30,10 +30,12 @@
     <string name="settings_preview">Preview</string>
     <string name="settings_defaults">Default for JAR files</string>
     <string name="settings_engine_cfr_detail">Fast, readable output</string>
-    <string name="settings_engine_jadx_detail">Same engine as APKs</string>
+    <string name="settings_engine_jadx_detail">Also reads APKs and DEX directly</string>
     <string name="settings_engine_vineflower_detail">Modern Java output · uses more memory</string>
-    <string name="settings_apk_dex_engine">APKs, apps and DEX files</string>
-    <string name="settings_apk_dex_engine_hint">Always JADX</string>
+    <string name="settings_apk_engine">APKs and installed apps</string>
+    <string name="settings_apk_engine_hint">JADX by default · change in the workspace</string>
+    <string name="settings_dex_engine">DEX files</string>
+    <string name="settings_dex_engine_hint">Always JADX</string>
     <string name="settings_notifications">Job notifications</string>
     <string name="settings_notifications_hint">Opens Android settings</string>
     <string name="settings_worker_memory">Show worker memory</string>
@@ -49,6 +51,8 @@
     <string name="settings_license_notices">Third-party notices</string>
     <string name="settings_license_jadx_notice">JADX notices</string>
     <string name="settings_license_vineflower_notice">Vineflower notices</string>
+    <string name="settings_license_dex2jar_notice">Dex2jar notices</string>
+    <string name="settings_license_asm">ASM</string>
     <string name="settings_license_slf4j">SLF4J</string>
     <string name="settings_license_desugar">Desugar JDK Libraries</string>
     <string name="settings_license_desugar_assembly">Desugar JDK Libraries assembly exception</string>

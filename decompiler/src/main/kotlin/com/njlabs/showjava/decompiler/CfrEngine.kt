@@ -10,15 +10,17 @@ import java.io.IOException
 
 object CfrEngine : DecompilerEngine {
     override val version = "0.152"
-    override val supportedFormats = setOf(InputFormat.JAR)
+    override val supportedFormats = setOf(InputFormat.JAR, InputFormat.APK)
 
     override fun decompile(request: DecompilerRequest): Int {
         val output = SourceOutput(request, this)
-        CfrDriver.Builder()
-            .withOptions(mapOf("analyseas" to "JAR", "lomem" to "true"))
-            .withOutputSink(CfrOutputSink(output))
-            .build()
-            .analyse(listOf(request.input.absolutePath))
+        request.withClassJar { input ->
+            CfrDriver.Builder()
+                .withOptions(mapOf("analyseas" to "JAR", "lomem" to "true"))
+                .withOutputSink(CfrOutputSink(output))
+                .build()
+                .analyse(listOf(input.absolutePath))
+        }
         return output.finish()
     }
 

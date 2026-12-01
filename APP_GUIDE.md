@@ -6,8 +6,9 @@ Show Java reconstructs Java source from Android apps and compiled files on Andro
 
 | Input | How to open it | Decompiler |
 | --- | --- | --- |
-| An installed Android app | **Choose an installed app** | JADX |
-| An APK file or raw DEX file | **Choose a file**, or use **Open with** or **Share** in another app when Android offers Show Java | JADX |
+| An installed Android app | **Choose an installed app** | JADX by default, with CFR and Vineflower also available |
+| An APK file | **Choose a file**, or use **Open with** or **Share** in another app when Android offers Show Java | JADX by default, with CFR and Vineflower also available |
+| A raw DEX file | **Choose a file**, or use **Open with** or **Share** in another app when Android offers Show Java | JADX |
 | A JAR file | **Choose a file**, or use **Open with** or **Share** in another app when Android offers Show Java | CFR by default, with JADX and Vineflower also available |
 
 The installed-app picker imports the base APK and any split APKs currently installed for that app. These can include code from feature modules and device-specific resources. Show Java analyzes the installed parts together, so the generated Java can include references between the base app and its features. Features that Android downloads on demand are included once they are installed on the device.
@@ -20,7 +21,7 @@ The input limit is 2 GiB, combined across all APK parts for an installed app. Ne
 
 When you open or share a file from another app, Show Java prepares it in the workspace so you can review the selection before starting the job.
 
-For a JAR, tap the engine shown under **Decompiler**, choose CFR, JADX, or Vineflower in the **Choose a decompiler** sheet, and tap **Done**. This choice applies to the staged JAR. Set the default for future JARs in Settings. APKs, installed apps, and raw DEX files automatically use JADX.
+For a JAR, an APK, or an installed app, tap the engine shown under **Decompiler**, choose CFR, JADX, or Vineflower in the **Choose a decompiler** sheet, and tap **Done**. This choice applies to the current input. Set the default for future JARs in Settings. APKs and installed apps default to JADX, which also handles raw DEX files.
 
 Tap **Decompile** to start. The job screen shows when the app is preparing the input, starting, decompiling, or saving sources. JADX jobs can show the number of classes processed once the engine has loaded its class list. You can leave the app while the job runs or tap **Cancel** to stop it. Show Java runs one decompilation at a time. On Android 13 and newer, **Enable job notifications** appears when notifications are disabled. If you enabled **Show worker memory** before starting, the screen can also display the worker's Java heap usage and limit.
 
@@ -31,7 +32,7 @@ After a successful job, **Decompiled** shows the number of Java files and the pr
 - When storage is low, free space on the device and select the input or start the job again, depending on where it stopped.
 - If the installed app changed during copying, select it again to import its current APKs.
 - If a job is interrupted, tap **Decompile** again to retry. The workspace can show the last processing step.
-- If Vineflower runs out of memory on the selected JAR, tap **Use CFR and retry**. The workspace may suggest a smaller input for other memory failures.
+- If Vineflower runs out of memory, tap **Use CFR and retry**. The workspace may suggest a smaller input for other memory failures.
 
 Completed results remain available after a failed, cancelled, or interrupted job.
 
@@ -75,7 +76,7 @@ Open **App options → Settings**. On a wide screen the sections appear beside t
 | --- | --- |
 | **Appearance** | Select **System**, **Light**, or **Dark**. New installations follow the system setting. |
 | **Source viewer** | Choose 8, 10, 12, 14, or 16 sp for code text. The default is 12 sp. Toggle wrapping, line numbers, and Java syntax highlighting. The built-in example previews your changes. |
-| **Decompilation** | Set the default JAR engine, see which engine handles APK and DEX files, open Android's **Job notifications** settings, and toggle **Show worker memory** for newly started jobs. |
+| **Decompilation** | Set the default JAR engine, view the defaults for APK and DEX files, open Android's **Job notifications** settings, and toggle **Show worker memory** for newly started jobs. |
 | **Apps & storage** | Toggle **Show system apps**, open **Manage saved results**, or open **Legacy history**. |
 | **About** | Read the **Privacy policy** and **Open-source licences** offline. Open **Report a problem** to visit the project's GitHub issues. |
 

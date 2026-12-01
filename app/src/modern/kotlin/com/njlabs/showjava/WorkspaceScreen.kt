@@ -133,10 +133,10 @@ internal fun WorkspaceScreen(
     }
     val stopped = job?.takeIf { !active && it.phase != JobPhase.SUCCEEDED }
     val retryJob = stopped?.takeIf { jobUsesInput && it.phase != JobPhase.CANCELLED }
-    val engine = state.engine(retryJob?.engine ?: preferences.defaultJarEngine)
+    val engine = state.engine(preferences.defaultJarEngine, retryJob?.engine)
     val start = { viewModel.startDecompilation(preferencesViewModel, engine) }
     val cfrRetry = retryJob?.phase == JobPhase.OUT_OF_MEMORY && retryJob.engine == JobEngine.VINEFLOWER &&
-        input?.format == InputFormat.JAR
+        engine == JobEngine.VINEFLOWER
     val openFile = {
         try {
             picker.launch(arrayOf("*/*"))
@@ -156,8 +156,8 @@ internal fun WorkspaceScreen(
             viewModel.selectInstalledApp(app)
         }
     }
-    if (chooseEngine && engine != null && engines.size > 1 && canStart) {
-        EnginePicker(engines, engine, onSelect = viewModel::selectEngine, onClose = { chooseEngine = false })
+    if (chooseEngine && input != null && engine != null && engines.size > 1 && canStart) {
+        EnginePicker(input.format, engines, engine, onSelect = viewModel::selectEngine, onClose = { chooseEngine = false })
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -494,9 +494,8 @@ private fun EngineSummary(input: StagedInput?, engine: JobEngine?, canChange: Bo
     val details = when {
         input == null -> stringResource(R.string.workspace_engine_default)
         engine == null -> stringResource(R.string.job_odex_unsupported)
-        input.format == InputFormat.JAR -> stringResource(R.string.workspace_engine_change, stringResource(engine.label))
-        input.format == InputFormat.APK -> stringResource(R.string.workspace_engine_app, stringResource(engine.label))
-        else -> stringResource(R.string.workspace_engine_dex, stringResource(engine.label))
+        input.format == InputFormat.DEX -> stringResource(R.string.workspace_engine_dex, stringResource(engine.label))
+        else -> stringResource(R.string.workspace_engine_change, stringResource(engine.label))
     }
     SummaryRow(
         AppGlyph.BRACES, stringResource(R.string.engine_selection), details,
@@ -560,7 +559,13 @@ private fun SummaryRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EnginePicker(engines: List<JobEngine>, selected: JobEngine, onSelect: (JobEngine) -> Unit, onClose: () -> Unit) {
+private fun EnginePicker(
+    format: InputFormat,
+    engines: List<JobEngine>,
+    selected: JobEngine,
+    onSelect: (JobEngine) -> Unit,
+    onClose: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -580,7 +585,9 @@ private fun EnginePicker(engines: List<JobEngine>, selected: JobEngine, onSelect
                 modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
             )
             Text(
-                stringResource(R.string.workspace_engine_picker_detail), color = colors.onSurfaceVariant,
+                stringResource(
+                    if (format == InputFormat.JAR) R.string.workspace_engine_picker_jar_detail else R.string.workspace_engine_picker_apk_detail,
+                ), color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp),
             )
             for (engine in engines) {
@@ -747,7 +754,7 @@ private fun StoppedPanel(
     val colors = MaterialTheme.colorScheme
     val cancelled = job.phase == JobPhase.CANCELLED
     val (title, detail) = when (job.phase) {
-        JobPhase.OUT_OF_MEMORY -> if (job.engine == JobEngine.VINEFLOWER && job.inputFormat == InputFormat.JAR) {
+        JobPhase.OUT_OF_MEMORY -> if (job.engine == JobEngine.VINEFLOWER) {
             stringResource(R.string.workspace_vineflower_memory) to stringResource(R.string.workspace_job_try_cfr)
         } else {
             stringResource(R.string.workspace_job_memory_error) to stringResource(R.string.workspace_job_memory_detail)
@@ -825,7 +832,10 @@ private fun jobFailureText(job: DecompileJob): Pair<String, String> = when (job.
     JobFailure.INPUT_UNREADABLE -> stringResource(R.string.workspace_job_input_error) to stringResource(R.string.workspace_job_input_detail)
     JobFailure.OUTPUT -> stringResource(R.string.workspace_job_output_error) to stringResource(R.string.workspace_job_output_detail)
     JobFailure.ENGINE -> {
-        val advice = if (job.inputFormat == InputFormat.JAR) R.string.workspace_job_engine_jar_detail else R.string.workspace_job_engine_detail
+        val advice = when (job.inputFormat) {
+            InputFormat.APK, InputFormat.JAR -> R.string.workspace_job_engine_choice_detail
+            else -> R.string.workspace_job_engine_detail
+        }
         stringResource(R.string.workspace_job_failed) to stringResource(advice)
     }
     null -> stringResource(R.string.workspace_job_failed) to stringResource(R.string.job_failed, job.inputName, stringResource(job.engine.label))

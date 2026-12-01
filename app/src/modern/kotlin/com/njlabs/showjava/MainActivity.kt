@@ -280,11 +280,11 @@ internal data class InputUiState(
     val busy: Boolean = false,
     @StringRes val message: Int? = null,
 ) {
-    fun engine(defaultJarEngine: JobEngine): JobEngine? {
+    fun engine(defaultJarEngine: JobEngine, retryEngine: JobEngine? = null): JobEngine? {
         val format = input?.format ?: return null
         return engineOverride?.takeIf { it.supports(format) }
-            ?: defaultJarEngine.takeIf { format == InputFormat.JAR && it.supports(format) }
-            ?: JobEngine.entries.firstOrNull { it.supports(format) }
+            ?: retryEngine?.takeIf { it.supports(format) }
+            ?: (if (format == InputFormat.JAR) defaultJarEngine else JobEngine.JADX).takeIf { it.supports(format) }
     }
 }
 

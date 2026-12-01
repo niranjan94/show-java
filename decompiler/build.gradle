@@ -3,7 +3,12 @@ plugins {
 }
 
 def cfrVersion = rootProject.cfrVersion
+def dexTranslator = "de.femtopedia.dex2jar:dex-translator:${rootProject.dex2jarVersion}"
 def upstreamCfr = configurations.create('upstreamCfr') {
+    canBeConsumed = false
+    transitive = false
+}
+def upstreamDexTranslator = configurations.create('upstreamDexTranslator') {
     canBeConsumed = false
     transitive = false
 }
@@ -17,6 +22,17 @@ def cfrBaseJar = tasks.register('cfrBaseJar', Jar) {
         // Compile the Android replacement from src/main/java into the library.
         exclude 'META-INF/MANIFEST.MF',
             'org/benf/cfr/reader/bytecode/analysis/variables/VariableNamerDefault.class'
+    }
+}
+
+def dex2jarResources = tasks.register('dex2jarResources', Jar) {
+    archiveFileName = 'dex2jar-resources.jar'
+    preserveFileTimestamps = false
+
+    from({ zipTree(upstreamDexTranslator.singleFile) }) {
+        // Android compiles .class entries to DEX, but the translator reads this entry as JVM bytecode.
+        include 'res/Hex.class'
+        rename { 'dex2jar-hex.bin' }
     }
 }
 
@@ -43,11 +59,18 @@ dependencies {
     implementation project(':decompiler:vineflower')
     add(upstreamCfr.name, "org.benf:cfr:$cfrVersion")
     implementation files(cfrBaseJar)
+    add(upstreamDexTranslator.name, dexTranslator)
+    implementation dexTranslator
+    implementation files(dex2jarResources)
 
     // The 1.5.7 release has no split artifacts on Maven Central.
     def jadxVersion = rootProject.jadxVersion
     implementation "io.github.skylot:jadx-core:$jadxVersion"
     implementation "io.github.skylot:jadx-dex-input:$jadxVersion"
-    implementation "io.github.skylot:jadx-java-input:$jadxVersion"
+    implementation("io.github.skylot:jadx-java-input:$jadxVersion") {
+        // JADX shares the patched ASM core supplied by dex2jar.
+        exclude group: 'org.ow2.asm', module: 'asm'
+    }
     testImplementation 'junit:junit:4.13.2'
+    testImplementation "de.femtopedia.dex2jar:dex-writer:${rootProject.dex2jarVersion}"
 }
