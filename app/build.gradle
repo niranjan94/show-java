@@ -56,7 +56,6 @@ android {
         }
     }
 
-    // Keep the previous application and its tests available during migration.
     sourceSets {
         main.setRoot('src/modern')
         test.setRoot('src/modernTest')
