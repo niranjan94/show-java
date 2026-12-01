@@ -38,10 +38,13 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name != 'push' }}
 
-      - name: Install Android SDK packages
+      - name: Prepare Android SDK
         run: |
-          sdkmanager --sdk_root="$ANDROID_HOME" --channel=0 \
-            'platforms;android-37.1' 'build-tools;36.0.0' < <(yes)
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.1/android.jar" ||
+                ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 \
+              'platforms;android-37.1' 'build-tools;36.0.0' < <(yes)
+          fi
 
       - name: Run checks and build packages
         run: |
