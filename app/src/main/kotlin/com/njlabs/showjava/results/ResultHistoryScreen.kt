@@ -211,6 +211,14 @@ private fun HistoryResultRow(result: PublishedArtifact, newest: Boolean, canDele
             pluralStringResource(R.plurals.inspection_history_review_count, result.reviewCount, result.reviewCount),
         )
     }.joinToString(" · ")
+    val naming = if (result is DecompileResult) {
+        listOfNotNull(
+            if (result.deobfuscationEnabled) stringResource(R.string.history_deobfuscation_enabled) else null,
+            if (result.deobfuscationMappingUsed) stringResource(R.string.history_mapping_used) else null,
+        ).joinToString(" · ")
+    } else {
+        ""
+    }
     val dateLabel = when {
         newest && date != null -> stringResource(R.string.history_newest_date, date)
         newest -> stringResource(R.string.history_newest)
@@ -244,6 +252,9 @@ private fun HistoryResultRow(result: PublishedArtifact, newest: Boolean, canDele
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(details, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                if (naming.isNotEmpty()) {
+                    Text(naming, style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                }
                 if (dateLabel != null) {
                     Text(dateLabel, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }

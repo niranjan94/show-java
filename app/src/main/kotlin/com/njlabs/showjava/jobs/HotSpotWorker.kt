@@ -6,6 +6,8 @@ import android.content.res.AssetManager
 import android.os.Build
 import android.util.Log
 import com.njlabs.showjava.decompiler.DecompilerRequest
+import com.njlabs.showjava.decompiler.DecompilerWorkerRequest
+import com.njlabs.showjava.decompiler.InvalidDeobfuscationMappingException
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -51,14 +53,11 @@ internal class HotSpotWorker private constructor(
             }
             linkLibraries(runtime)
             val work = Files.createDirectory(runtime.resolve("engine"))
-            val arguments = listOf(
-                "SHOWJAVA/2",
+            val arguments = DecompilerWorkerRequest(
                 engine.name,
-                request.format.name,
-                Build.VERSION.SDK_INT.toString(),
-                request.sourceDirectory.absolutePath,
-                work.toString(),
-            ) + (listOf(request.input) + request.splitApks).map(File::getAbsolutePath)
+                Build.VERSION.SDK_INT,
+                request.copy(workDirectory = work.toFile()),
+            ).encode()
             Files.write(runtime.resolve("request.txt"), arguments, Charsets.UTF_8)
             if (sampleHeap) Files.createFile(runtime.resolve("sample-heap"))
 
@@ -116,6 +115,7 @@ internal class HotSpotWorker private constructor(
                             count = fields.getOrNull(2)?.toIntOrNull()?.takeIf { it > 0 }
                                 ?: throw IOException("Invalid HotSpot file count")
                         }
+                        "INVALID_MAPPING" -> if (ready) throw InvalidDeobfuscationMappingException()
                         "OOM" -> throw OutOfMemoryError("HotSpot worker exceeded its heap")
                     }
                 }

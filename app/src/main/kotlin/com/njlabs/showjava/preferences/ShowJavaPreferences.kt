@@ -32,6 +32,7 @@ private val wrapLinesKey = booleanPreferencesKey("wrapLines")
 private val lineNumbersKey = booleanPreferencesKey("lineNumbers")
 private val syntaxHighlightingKey = booleanPreferencesKey("syntaxHighlighting")
 private val defaultJarEngineKey = stringPreferencesKey("defaultJarEngine")
+private val defaultDeobfuscationKey = booleanPreferencesKey("defaultDeobfuscation")
 private val showWorkerMemoryKey = booleanPreferencesKey("showWorkerMemory")
 private const val DEFAULT_CODE_TEXT_SIZE = 12
 private val Context.showJavaPreferences by preferencesDataStore(
@@ -62,6 +63,7 @@ internal data class PreferencesUiState(
     val reader: ReaderPreferences = ReaderPreferences(),
     val defaultJarEngine: JobEngine = JobEngine.CFR,
     val showWorkerMemory: Boolean = false,
+    val defaultDeobfuscation: Boolean = false,
 )
 
 internal class PreferencesViewModel(application: Application) : AndroidViewModel(application) {
@@ -97,6 +99,7 @@ internal class PreferencesViewModel(application: Application) : AndroidViewModel
                 ),
                 defaultJarEngine = engine,
                 showWorkerMemory = values[showWorkerMemoryKey] == true,
+                defaultDeobfuscation = values[defaultDeobfuscationKey] == true,
             )
         }
     val preferences = storedPreferences.stateIn(viewModelScope, SharingStarted.Eagerly, PreferencesUiState())
@@ -124,6 +127,8 @@ internal class PreferencesViewModel(application: Application) : AndroidViewModel
     }
 
     fun setShowWorkerMemory(enabled: Boolean) = write { store.edit { it[showWorkerMemoryKey] = enabled } }
+
+    fun setDefaultDeobfuscation(enabled: Boolean) = write { store.edit { it[defaultDeobfuscationKey] = enabled } }
 
     private fun write(change: suspend () -> Unit) {
         viewModelScope.launch {

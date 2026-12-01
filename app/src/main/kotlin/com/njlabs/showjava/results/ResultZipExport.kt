@@ -12,8 +12,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.BufferedOutputStream
 import java.io.IOException
+import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 internal enum class ZipExportOutcome {
@@ -24,7 +26,6 @@ internal suspend fun exportResultZip(
     resolver: ContentResolver,
     uri: Uri,
     sources: PublishedSources,
-    fileCount: Int,
     cancellation: CancellationSignal,
     onFileWritten: () -> Unit,
 ): ZipExportOutcome {
@@ -39,12 +40,22 @@ internal suspend fun exportResultZip(
                 cancellation.throwIfCanceled()
             }
             checkActive()
-            sources.retain().use {
+            sources.retain().use { lease ->
+                val result = lease.result
                 val descriptor = resolver.openFileDescriptor(uri, "wt", cancellation)
                     ?: throw IOException("ZIP destination is unavailable")
                 ZipOutputStream(BufferedOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(descriptor))).use { zip ->
-                    sources.writeZip(zip, fileCount, onFileWritten, ::checkActive)
+                    sources.writeZip(zip, result.fileCount, onFileWritten, ::checkActive)
                     checkActive()
+                    if (result.deobfuscationEnabled || result.deobfuscationMappingUsed) {
+                        val metadata = JSONObject()
+                            .put("schemaVersion", 1)
+                            .put("deobfuscationEnabled", result.deobfuscationEnabled)
+                            .put("mappingUsed", result.deobfuscationMappingUsed)
+                        zip.putNextEntry(ZipEntry("show-java-metadata.json"))
+                        zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
+                        zip.closeEntry()
+                    }
                     zip.finish()
                     zip.flush()
                     if (descriptor.canDetectErrors()) descriptor.checkError()

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -121,6 +123,12 @@ internal fun WorkspaceScreen(
     val preferences by preferencesViewModel.preferences.collectAsStateWithLifecycle()
     val preferenceFailed by preferencesViewModel.writeFailed.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { viewModel.select(it) }
+    var mappingPickerInputId by rememberSaveable { mutableStateOf<String?>(null) }
+    val mappingPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val inputId = mappingPickerInputId
+        mappingPickerInputId = null
+        if (inputId != null) viewModel.selectMapping(uri, UUID.fromString(inputId))
+    }
     var chooseInstalledApp by rememberSaveable { mutableStateOf(false) }
     var chooseEngine by rememberSaveable { mutableStateOf(false) }
     var reviewedResult by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,7 +148,8 @@ internal fun WorkspaceScreen(
     val stopped = job?.takeIf { !it.isInspection && !active && it.phase != JobPhase.SUCCEEDED }
     val retryJob = stopped?.takeIf { jobUsesInput && it.phase != JobPhase.CANCELLED }
     val engine = state.engine(preferences.defaultJarEngine, retryJob?.engine)
-    val start = { viewModel.startDecompilation(preferencesViewModel, engine) }
+    val deobfuscationEnabled = state.deobfuscationOverride ?: preferences.defaultDeobfuscation
+    val start = { viewModel.startDecompilation(preferencesViewModel, engine, deobfuscationEnabled) }
     val cfrRetry = retryJob?.phase == JobPhase.OUT_OF_MEMORY && retryJob.engine == JobEngine.VINEFLOWER &&
         engine == JobEngine.VINEFLOWER
     val openFile = {
@@ -151,6 +160,18 @@ internal fun WorkspaceScreen(
         }
     }
     val openApps = { chooseInstalledApp = true }
+    fun openMapping(inputId: UUID) {
+        mappingPickerInputId = inputId.toString()
+        try {
+            mappingPicker.launch(arrayOf("*/*"))
+        } catch (_: ActivityNotFoundException) {
+            mappingPickerInputId = null
+            viewModel.mappingPickerUnavailable()
+        } catch (_: SecurityException) {
+            mappingPickerInputId = null
+            viewModel.mappingPickerUnavailable()
+        }
+    }
 
     if (chooseInstalledApp) {
         InstalledAppPicker(
@@ -228,7 +249,7 @@ internal fun WorkspaceScreen(
                             onRetry = when {
                                 cfrRetry -> ({
                                     viewModel.selectEngine(JobEngine.CFR)
-                                    viewModel.startDecompilation(preferencesViewModel, JobEngine.CFR)
+                                    viewModel.startDecompilation(preferencesViewModel, JobEngine.CFR, deobfuscationEnabled)
                                 })
                                 retryJob != null -> start
                                 else -> null
@@ -237,6 +258,15 @@ internal fun WorkspaceScreen(
                     }
                     WorkspacePanel {
                         EngineSummary(input, engine, engines.size > 1 && canStart) { chooseEngine = true }
+                        if (input != null && engine != null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            DeobfuscationSettings(deobfuscationEnabled, canStart, viewModel::setDeobfuscation)
+                            if (engine == JobEngine.JADX) {
+                                MappingFileControls(state.mapping?.displayName, canStart, onRemove = viewModel::removeMapping) {
+                                    openMapping(input.id)
+                                }
+                            }
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         RecentSummary(
                             jobs.snapshot.artifacts.firstOrNull(), onViewSources, onViewInspection,
@@ -523,6 +553,49 @@ private fun EngineSummary(input: StagedInput?, engine: JobEngine?, canChange: Bo
         AppGlyph.BRACES, stringResource(R.string.engine_selection), details,
         onClick = if (canChange) onChoose else null, trailingIcon = AppGlyph.RIGHT.takeIf { canChange },
     )
+}
+
+@Composable
+private fun DeobfuscationSettings(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp)
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.workspace_deobfuscate), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(R.string.workspace_deobfuscate_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable
+private fun MappingFileControls(name: String?, enabled: Boolean, onRemove: () -> Unit, onPick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        Text(stringResource(R.string.workspace_mapping), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            name ?: stringResource(R.string.workspace_mapping_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onPick, enabled = enabled) {
+                Text(stringResource(if (name == null) R.string.workspace_mapping_attach else R.string.workspace_mapping_replace))
+            }
+            if (name != null) {
+                TextButton(onClick = onRemove, enabled = enabled) { Text(stringResource(R.string.workspace_mapping_remove)) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -966,6 +1039,7 @@ private fun StoppedPanel(
 private fun jobFailureText(job: DecompileJob): Pair<String, String> = when (job.failure) {
     JobFailure.LOW_STORAGE -> stringResource(R.string.workspace_job_storage_error) to stringResource(R.string.workspace_job_storage_detail)
     JobFailure.INPUT_UNREADABLE -> stringResource(R.string.workspace_job_input_error) to stringResource(R.string.workspace_job_input_detail)
+    JobFailure.MAPPING -> stringResource(R.string.workspace_job_mapping_error) to stringResource(R.string.workspace_job_mapping_detail)
     JobFailure.OUTPUT -> stringResource(R.string.workspace_job_output_error) to stringResource(R.string.workspace_job_output_detail)
     JobFailure.ENGINE -> {
         val advice = when (job.inputFormat) {

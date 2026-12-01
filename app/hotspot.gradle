@@ -131,8 +131,7 @@ dependencies {
 
 def adapterSources = rootProject.layout.projectDirectory.dir('decompiler/src/main/kotlin/com/njlabs/showjava/decompiler')
 def compileWorkerCfrPatch = tasks.register('compileHotSpotCfrPatch', JavaCompile) {
-    source(rootProject.layout.projectDirectory.file(
-        'decompiler/src/main/java/org/benf/cfr/reader/bytecode/analysis/variables/VariableNamerDefault.java'))
+    source(rootProject.layout.projectDirectory.dir('decompiler/src/main/java/org/benf/cfr'))
     classpath = workerDependencies
     options.release.set(17)
     options.encoding = 'UTF-8'
@@ -141,9 +140,10 @@ def compileWorkerCfrPatch = tasks.register('compileHotSpotCfrPatch', JavaCompile
 
 def compileWorker = tasks.register('compileHotSpotWorker', CompileHotSpotWorker) {
     compiler.from(workerCompiler)
+    dependencies.from(compileWorkerCfrPatch.flatMap { it.destinationDirectory })
     dependencies.from(workerDependencies)
     sources.from(fileTree('src/hotspotWorker/kotlin') { include '**/*.kt' })
-    sources.from(['DecompilerEngine', 'SourceOutput', 'ApkClassJar', 'CfrEngine', 'JadxAdapter', 'JadxDiagnostics', 'StableJadxThrows',
+    sources.from(['DecompilerEngine', 'SourceOutput', 'ApkClassJar', 'CfrEngine', 'JadxAdapter', 'JadxDiagnostics', 'JadxMappings', 'StableJadxThrows',
         'VineflowerEngine'].collect {
         adapterSources.file("${it}.kt")
     })

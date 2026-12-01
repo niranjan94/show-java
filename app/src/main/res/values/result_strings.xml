@@ -19,6 +19,8 @@
     <string name="history_retention_summary">Show Java keeps the newest result. Up to nine older results share %1$d MiB. Export a result to keep a copy.</string>
     <string name="history_newest">Newest</string>
     <string name="history_newest_date">Newest · %1$s</string>
+    <string name="history_deobfuscation_enabled">Deobfuscation enabled</string>
+    <string name="history_mapping_used">Symbol mapping used</string>
     <plurals name="history_file_count">
         <item quantity="one">%1$,d file</item>
         <item quantity="other">%1$,d files</item>

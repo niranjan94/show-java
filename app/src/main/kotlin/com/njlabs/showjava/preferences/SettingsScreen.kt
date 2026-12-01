@@ -541,6 +541,12 @@ private fun DecompilationSettings(
         }
     }
     SettingsCard {
+        SettingsToggle(
+            R.string.settings_default_deobfuscation, R.string.workspace_deobfuscate_hint,
+            preferences.defaultDeobfuscation, viewModel::setDefaultDeobfuscation,
+        )
+    }
+    SettingsCard {
         SettingsLink(R.string.settings_notifications, stringResource(R.string.settings_notifications_hint), AppGlyph.BELL,
             trailingIcon = AppGlyph.EXTERNAL, onClick = onNotifications)
         SettingsDivider()

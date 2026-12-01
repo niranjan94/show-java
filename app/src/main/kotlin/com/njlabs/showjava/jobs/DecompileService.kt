@@ -21,6 +21,7 @@ import android.util.Log
 import com.njlabs.showjava.MainActivity
 import com.njlabs.showjava.R
 import com.njlabs.showjava.decompiler.DecompilerRequest
+import com.njlabs.showjava.decompiler.DeobfuscationOptions
 import com.njlabs.showjava.inspection.inspectApk
 import com.njlabs.showjava.inspection.inspectDex
 import kotlinx.coroutines.CoroutineScope
@@ -103,7 +104,10 @@ internal class DecompileService : Service() {
                     val format = checkNotNull(job.inputFormat.engineFormat)
                     var classProgressStartedAt: Long? = null
                     var nextProgressAt = 0L
-                    val request = DecompilerRequest(inputs.first(), format, sources, work, splitApks = inputs.drop(1)) { done, total ->
+                    val request = DecompilerRequest(
+                        inputs.first(), format, sources, work, splitApks = inputs.drop(1),
+                        deobfuscation = DeobfuscationOptions(job.deobfuscationEnabled, job.mappingFormat?.retainedFile(work)),
+                    ) { done, total ->
                         val now = SystemClock.elapsedRealtime()
                         if (done == 0) classProgressStartedAt = now
                         if (total > 0 && (now >= nextProgressAt || done == total)) {

@@ -23,6 +23,8 @@ When you open or share a file from another app, Show Java prepares it in the wor
 
 For a JAR, an APK, or an installed app, tap the engine shown under **Decompiler**, choose CFR, JADX, or Vineflower in the **Choose a decompiler** sheet, and tap **Done**. This choice applies to the current input. Set the default for future JARs in Settings. APKs and installed apps default to JADX, which also handles raw DEX files.
 
+Turn on **Deobfuscate names** to let the selected engine rename identifiers in the reconstructed Java. Renaming varies by engine and can increase runtime and memory use on large apps. When using JADX, you can also attach a ProGuard/R8 `.txt` or JADX `.jobf` symbol mapping up to 16 MiB. Use the mapping from the same build as the input. Attaching a mapping works independently of the toggle and applies to the current input.
+
 Tap **Decompile to Java** for an APK or **Decompile** for other inputs. The job screen shows when the app is preparing the input, starting, decompiling, or saving sources. JADX jobs can show the number of classes processed once the engine has loaded its class list. You can leave the app while the job runs or tap **Cancel** to stop it. Show Java runs one job at a time. On Android 13 and newer, **Enable job notifications** appears when notifications are disabled. If you enabled **Show worker memory** before starting, the screen can also display the worker's Java heap usage and limit.
 
 After a successful job, **Decompiled** shows the number of Java files and the processing time when available. Tap **Open files** to browse the result, **Export ZIP** to save it, **View history** to see saved results, or **Choose another input** to start with a new file or installed app. Open **App options → Use current input again** to rerun the same input. The menu also opens **Settings** and **Legacy history**.
@@ -51,6 +53,8 @@ Open **Choose an installed app** from the workspace, the **Change** menu, or **C
 ## Result history
 
 Open **View history** from the workspace or **Manage saved results** under **Settings → Apps & storage**. **History** lists Java results and inspection reports newest first. Each row shows its type, a short summary, and the date when available. Tap a result to browse or export it.
+
+History labels results that used deobfuscation or a symbol mapping. Their ZIP exports include the same settings in `show-java-metadata.json` alongside the Java files.
 
 To remove a result, open its options menu, tap **Delete**, and confirm. Close the result and finish any active export if the app says it is in use. **Legacy history** at the bottom opens results saved by older versions.
 
@@ -84,7 +88,7 @@ Open **App options → Settings**. On a wide screen the sections appear beside t
 | --- | --- |
 | **Appearance** | Select **System**, **Light**, or **Dark**. New installations follow the system setting. |
 | **Source viewer** | Choose 8, 10, 12, 14, or 16 sp for code text. The default is 12 sp. Toggle wrapping, line numbers, and Java syntax highlighting. The built-in example previews your changes. |
-| **Decompilation** | Set the default JAR engine, view the defaults for APK and DEX files, open Android's **Job notifications** settings, and toggle **Show worker memory** for newly started jobs. |
+| **Decompilation** | Set the default JAR engine, view the defaults for APK and DEX files, set the default for **Deobfuscate names**, open Android's **Job notifications** settings, and toggle **Show worker memory** for newly started jobs. |
 | **Apps & storage** | Toggle **Show system apps**, open **Manage saved results**, or open **Legacy history**. |
 | **About** | Read the **Privacy policy** and **Open-source licences** offline. Open **Report a problem** to visit the project's GitHub issues. |
 

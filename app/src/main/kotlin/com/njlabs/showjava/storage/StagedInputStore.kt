@@ -1,5 +1,6 @@
 package com.njlabs.showjava.storage
 
+import com.njlabs.showjava.decompiler.DEOBFUSCATION_MAPPING_LIMIT_BYTES
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -49,6 +50,19 @@ internal data class InputDocument(
     val sizeBytes: Long? = null,
 )
 
+internal enum class MappingFormat(val extension: String) {
+    JOBF("jobf"), PROGUARD("txt");
+
+    fun retainedFile(work: File): File = work.resolve("mapping.$extension")
+}
+
+internal data class StagedMapping(
+    val file: File,
+    val displayName: String,
+    val format: MappingFormat,
+    val sizeBytes: Long,
+)
+
 internal data class InstalledApkSet(
     val displayName: String,
     val files: List<File>,
@@ -68,8 +82,38 @@ internal class StagedInputStore(
     suspend fun load(): StagedInput? = access { root ->
         val current = readSelection(root)
         prune(root, current?.file)
+        deleteIfPossible(root.resolve(MAPPINGS))
         current
     }
+
+    suspend fun stageMapping(document: () -> InputDocument): StagedMapping = access { root ->
+        val source = document()
+        val name = safeDisplayName(source.displayName)
+        val extension = name.substringAfterLast('.', "")
+        val format = MappingFormat.entries.firstOrNull { it.extension.equals(extension, ignoreCase = true) }
+            ?: throw InputImportException(InputImportException.Reason.UNSUPPORTED)
+        val directory = root.resolve(MAPPINGS)
+        Files.createDirectories(directory.toPath())
+        source.sizeBytes?.let { size ->
+            if (size > DEOBFUSCATION_MAPPING_LIMIT_BYTES) throw InputImportException(InputImportException.Reason.TOO_LARGE)
+            requireStorageSpace(directory, size, usableBytes)
+        }
+        val target = Files.createTempFile(directory.toPath(), "mapping-", ".${format.extension}").toFile()
+        var staged = false
+        try {
+            val size = copy(source.open, target, DEOBFUSCATION_MAPPING_LIMIT_BYTES)
+            if (size == 0L) throw InputImportException(InputImportException.Reason.MALFORMED)
+            if (!target.setReadOnly()) throw IOException("Could not make the staged mapping read-only")
+            val suffix = ".$extension"
+            val displayName = name.dropLast(suffix.length).limitLength(MAX_NAME_LENGTH - suffix.length) + suffix
+            staged = true
+            StagedMapping(target, displayName, format, size)
+        } finally {
+            if (!staged) deleteIfPossible(target)
+        }
+    }
+
+    fun discardMapping(mapping: StagedMapping) = deleteIfPossible(mapping.file)
 
     suspend fun stage(document: () -> InputDocument): StagedInput = access { root ->
         val source = document()
@@ -333,6 +377,7 @@ internal class StagedInputStore(
         private const val SELECTION = "selection"
         private const val PENDING_SELECTION = "selection.part"
         private const val PENDING_PAYLOAD = "payload.part"
+        private const val MAPPINGS = "mappings"
         private const val APK_SET_EXTENSION = "apks"
         private const val INSTALLED_METADATA = 1
         private const val MAX_NAME_LENGTH = 200
