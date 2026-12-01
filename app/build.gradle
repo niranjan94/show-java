@@ -34,7 +34,7 @@ android {
         applicationId = 'com.njlabs.showjava'
         minSdk = 29
         targetSdk = 37
-        versionCode = 30604
+        versionCode = 30605
         versionName = '3.0.6'
     }
 
