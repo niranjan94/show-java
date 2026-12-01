@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="observation_title">Network observation</string>
+    <string name="observation_license">zdtun</string>
+    <string name="observation_back">Back</string>
+    <string name="observation_disclosure">Show Java uses a local Android VPN to forward one app’s traffic to its original destinations. It records only destination addresses, ports, times and byte counts on this device. TLS stays end-to-end.</string>
+    <string name="observation_scope">Local network traffic bypasses observation. Open connections may reconnect when a session starts or stops.</string>
+    <string name="observation_choose">Choose an app</string>
+    <string name="observation_start">Start observation</string>
+    <string name="observation_stop">Stop observation</string>
+    <string name="observation_open_app">Open selected app</string>
+    <string name="observation_starting">Starting the VPN…</string>
+    <string name="observation_active">Observation active. Use the selected app normally, then stop to see its connections.</string>
+    <string name="observation_active_app">Observing %1$s</string>
+    <string name="observation_stopping">Stopping observation…</string>
+    <string name="observation_notifications_required">Enable network observation notifications to see the active session and stop it from the notification.</string>
+    <string name="observation_other_vpn">Another VPN is active. Disconnect it in Android settings to start observation.</string>
+    <string name="observation_consent_required">Android VPN permission is required. Check whether another VPN is configured, then try again.</string>
+    <string name="observation_start_failed">Network observation couldn’t start. Try again.</string>
+    <string name="observation_app_unavailable">Choose an installed app with its own Android user ID. Show Java and apps with shared user IDs are unavailable for observation.</string>
+    <string name="observation_open_failed">Android couldn’t open that screen.</string>
+    <string name="observation_no_network">Connect to a network before starting observation.</string>
+    <string name="observation_revoked">Android disconnected the observation VPN.</string>
+    <string name="observation_network_changed">Observation ended when your network changed.</string>
+    <string name="observation_forwarding_stopped">The observation VPN stopped unexpectedly. Android restored the normal network route.</string>
+    <string name="observation_open_settings">Open notification settings</string>
+    <string name="observation_open_vpn_settings">Open VPN settings</string>
+    <string name="observation_latest">Latest session</string>
+    <string name="observation_retention">Kept in memory until you clear it, start a new session, or Android closes Show Java. Byte counts include IP headers.</string>
+    <string name="observation_truncated">This session exceeded the 500-connection report limit.</string>
+    <string name="observation_no_connections">No connections observed.</string>
+    <string name="observation_clear">Clear session</string>
+    <string name="observation_interval">%1$s to %2$s</string>
+    <string name="observation_bytes">Sent %1$s B · Received %2$s B</string>
+</resources>

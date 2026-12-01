@@ -120,6 +120,7 @@ internal fun WorkspaceScreen(
     onHistory: () -> Unit,
     onLegacyHistory: () -> Unit,
     onSettings: () -> Unit,
+    onNetworkObservation: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
@@ -193,6 +194,7 @@ internal fun WorkspaceScreen(
     Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         WorkspaceBar(
             onSettings, onLegacyHistory, openFile, openApps, canImport && active,
+            onNetworkObservation = onNetworkObservation,
             onHistory = onHistory.takeIf { active || retryJob != null },
             onReviewInput = completed?.let { result -> { reviewedResult = result.id.toString() } },
             modifier = Modifier.widthIn(max = workspaceWidth).fillMaxWidth(),
@@ -353,6 +355,7 @@ private fun WorkspaceBar(
     onFile: () -> Unit,
     onInstalledApp: () -> Unit,
     canChooseWhileRunning: Boolean,
+    onNetworkObservation: () -> Unit,
     onHistory: (() -> Unit)?,
     onReviewInput: (() -> Unit)?,
     modifier: Modifier,
@@ -388,6 +391,10 @@ private fun WorkspaceBar(
                         onClick = { menuOpen = false; onReviewInput() },
                     )
                 }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.observation_title)) },
+                    onClick = { menuOpen = false; onNetworkObservation() },
+                )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.workspace_settings)) },
                     leadingIcon = { AppIcon(AppGlyph.SETTINGS) },

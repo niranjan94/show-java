@@ -60,6 +60,16 @@ Long-press a file to select it, then tap **Export raw files**. The ZIP preserves
 
 Open **Choose an installed app** from the workspace, the **Change** menu, or **Choose another input**. Search by app name or package name, clear the search with the **X** inside the search field, or turn on **Show system apps** to include visible system apps. The list covers launchable apps Android makes visible in your current profile. Tap a row to import that app and return to the workspace, or close the sheet to keep the current selection.
 
+## Observe an app’s network connections
+
+Open **App options → Network observation**, choose an installed app, and tap **Start observation**. Enable notifications and approve Android’s VPN prompt when asked. Android can run one VPN per profile. Disconnect any active VPN in Android settings before starting. Use the selected app as usual, then tap **Stop observation** here or in the notification.
+
+The connection report shows destination IP addresses and ports, first and last activity, and sent and received IP bytes, including headers. The report keeps up to 500 connections in memory on your device. **Clear session**, starting a new session, or closing the app process removes the report.
+
+The Android VPN forwards supported TCP, UDP, and ping traffic directly to the selected app’s original destinations. This uses the device’s live internet connection while decompilation and APK inspection work offline. Directly connected local subnets bypass observation, along with private and carrier-grade NAT IPv4 ranges on Android 17 and newer. TLS stays end-to-end. Android routes other apps normally. Apps with shared Android user IDs are excluded. Open connections may reconnect when observation starts or stops. Observation ends if the underlying network changes or loses internet access.
+
+The prototype supports unfragmented IP packets up to 65,535 bytes at the VPN interface.
+
 ## Result history
 
 Open **View history** from the workspace or **Manage saved results** under **Settings → Apps & storage**. **History** lists Java results and inspection reports newest first. Each row shows its type, a short summary, and the date when available. Tap a result to browse or export it.

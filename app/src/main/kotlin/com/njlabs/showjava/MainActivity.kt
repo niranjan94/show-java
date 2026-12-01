@@ -67,6 +67,7 @@ import com.njlabs.showjava.jobs.OpenInspection
 import com.njlabs.showjava.jobs.OpenResult
 import com.njlabs.showjava.jobs.WorkerMemory
 import com.njlabs.showjava.jobs.readWorkerMemory
+import com.njlabs.showjava.observation.ObservationScreen
 import com.njlabs.showjava.preferences.AppTheme
 import com.njlabs.showjava.preferences.PreferencesViewModel
 import com.njlabs.showjava.preferences.ReaderPreferences
@@ -176,6 +177,9 @@ private data object LegacyHistory : NavKey
 private data object Settings : NavKey
 
 @Serializable
+private data object NetworkObservation : NavKey
+
+@Serializable
 private data object ViewerSettings : NavKey
 
 @Serializable
@@ -225,7 +229,11 @@ private fun ShowJavaScreen(
                     onHistory = { push(Home, ModernHistory) },
                     onLegacyHistory = { push(Home, LegacyHistory) },
                     onSettings = { push(Home, Settings) },
+                    onNetworkObservation = { push(Home, NetworkObservation) },
                 )
+            }
+            entry<NetworkObservation> {
+                ObservationScreen(onBack = { pop(NetworkObservation) })
             }
             entry<ModernHistory> {
                 val jobs by viewModel.jobs.collectAsStateWithLifecycle()
