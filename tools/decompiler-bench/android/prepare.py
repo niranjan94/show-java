@@ -5,8 +5,6 @@ import shutil
 import subprocess
 
 HERE = Path(__file__).resolve().parent
-APP = "app/src/modern"
-JOBS = APP + "/kotlin/com/njlabs/showjava/jobs"
 DECOMPILER = "decompiler/src/main/kotlin/com/njlabs/showjava/decompiler"
 VINEFLOWER = "decompiler/vineflower"
 REPO = HERE.parents[2]
@@ -30,10 +28,12 @@ def prepare(root, revision, normal_heap, minified, jadx_fallback_zip):
     (root / "benchmark-revision.txt").write_text(subprocess.check_output(
         ["git", "-C", REPO, "rev-parse", revision], text=True))
 
-    replace(root, APP + "/AndroidManifest.xml", "        <service\n",
+    app = "app/src/modern" if (root / "app/src/modern/AndroidManifest.xml").is_file() else "app/src/main"
+    jobs = app + "/kotlin/com/njlabs/showjava/jobs"
+    replace(root, app + "/AndroidManifest.xml", "        <service\n",
             '        <activity android:name=".jobs.MemoryProbeActivity" android:exported="true" />\n        <service\n')
     if normal_heap:
-        replace(root, APP + "/AndroidManifest.xml", 'android:largeHeap="true"', 'android:largeHeap="false"')
+        replace(root, app + "/AndroidManifest.xml", 'android:largeHeap="true"', 'android:largeHeap="false"')
     replace(root, "app/build.gradle", "    implementation project(':decompiler')",
             "    implementation project(':decompiler')\n    implementation project(':decompiler:vineflower')")
     if minified:
@@ -46,12 +46,12 @@ def prepare(root, revision, normal_heap, minified, jadx_fallback_zip):
         (root / "app/memory-probe.pro").write_text(
             "-keep class com.njlabs.showjava.jobs.MemoryProbeActivity { *; }\n"
             "-keep class org.jetbrains.java.decompiler.MemoryProbe { *; }\n")
-    shutil.copyfile(HERE / "MemoryProbeActivity.kt", root / JOBS / "MemoryProbeActivity.kt")
+    shutil.copyfile(HERE / "MemoryProbeActivity.kt", root / jobs / "MemoryProbeActivity.kt")
     probe = root / VINEFLOWER / "src/main/java/org/jetbrains/java/decompiler/MemoryProbe.java"
     probe.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(HERE / "MemoryProbe.java", probe)
 
-    service = JOBS + "/DecompileService.kt"
+    service = jobs + "/DecompileService.kt"
     replace(root, service, "import kotlinx.coroutines.CoroutineScope",
             "import kotlinx.coroutines.CoroutineScope\nimport org.jetbrains.java.decompiler.MemoryProbe")
     replace(root, service, "                    engine.decompile(DecompilerRequest(input, format, sources, work))",
@@ -63,7 +63,7 @@ def prepare(root, revision, normal_heap, minified, jadx_fallback_zip):
                     } finally {
                         sampler.interrupt()
                     }""")
-    replace(root, JOBS + "/DecompileJobStore.kt", "                sources.deleteRecursively()\n",
+    replace(root, jobs + "/DecompileJobStore.kt", "                sources.deleteRecursively()\n",
             """                sources.deleteRecursively()
                 Log.i("MemoryProbe", "TERMINAL id=$id")
 """)
