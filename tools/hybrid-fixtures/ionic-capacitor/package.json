@@ -1,0 +1,15 @@
+{
+  "name": "showjava-ionic-capacitor-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@capacitor/android": "9.0.0",
+    "@capacitor/core": "9.0.0",
+    "@ionic/core": "8.8.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.0.0",
+    "vite": "7.3.1"
+  }
+}

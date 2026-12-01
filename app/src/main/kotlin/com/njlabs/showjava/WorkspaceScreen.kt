@@ -78,10 +78,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.njlabs.showjava.hybrid.hybridHint
+import com.njlabs.showjava.hybrid.label
+import com.njlabs.showjava.inspection.redactInspectionText
 import com.njlabs.showjava.jobs.DecompileJob
 import com.njlabs.showjava.jobs.DecompileResult
 import com.njlabs.showjava.jobs.InspectionResult
-import com.njlabs.showjava.inspection.redactInspectionText
 import com.njlabs.showjava.jobs.JobEngine
 import com.njlabs.showjava.jobs.JobFailure
 import com.njlabs.showjava.jobs.JobNotificationAction
@@ -114,6 +116,7 @@ internal fun WorkspaceScreen(
     onViewSources: (UUID) -> Unit,
     onExportResult: (UUID) -> Unit,
     onViewInspection: (UUID) -> Unit,
+    onBrowseHybrid: (UUID) -> Unit,
     onHistory: () -> Unit,
     onLegacyHistory: () -> Unit,
     onSettings: () -> Unit,
@@ -276,11 +279,16 @@ internal fun WorkspaceScreen(
                     if (stopped != null && stopped.phase != JobPhase.CANCELLED) JobRecoveryTips()
                 }
             }
-            if (!active && input?.format == InputFormat.APK) {
+            if (input?.format == InputFormat.APK) {
                 stoppedInspection?.takeIf { jobUsesInput }?.let {
                     WorkspaceNotice(stringResource(inspectionOutcome(it)), error = it.phase != JobPhase.CANCELLED)
                 }
-                InspectionActions(canStart) { expandedDex -> viewModel.startInspection(preferencesViewModel, expandedDex) }
+                InspectionActions(
+                    enabled = canStart,
+                    input = input,
+                    browse = { onBrowseHybrid(input.id) }.takeIf { !state.busy },
+                    start = { expandedDex -> viewModel.startInspection(preferencesViewModel, expandedDex) },
+                )
             }
             state.message?.let { message ->
                 val label = if (message == R.string.input_too_large) {
@@ -734,7 +742,7 @@ private fun EnginePicker(
 }
 
 @Composable
-private fun InspectionActions(enabled: Boolean, start: (Boolean) -> Unit) {
+private fun InspectionActions(enabled: Boolean, input: StagedInput, browse: (() -> Unit)?, start: (Boolean) -> Unit) {
     WorkspacePanel {
         Text(
             stringResource(R.string.inspection_without_decompiling),
@@ -750,6 +758,12 @@ private fun InspectionActions(enabled: Boolean, start: (Boolean) -> Unit) {
         SummaryRow(
             AppGlyph.CODE, stringResource(R.string.inspection_bytecode_action), stringResource(R.string.inspection_bytecode_detail),
             trailingIcon = AppGlyph.RIGHT.takeIf { enabled }, onClick = { start(true) }.takeIf { enabled },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        val hint = input.hybridHint()?.let { stringResource(R.string.hybrid_framework_hint, stringResource(it.label)) }
+        SummaryRow(
+            AppGlyph.CODE, stringResource(R.string.hybrid_browse), hint ?: stringResource(R.string.hybrid_browse_detail),
+            trailingIcon = AppGlyph.RIGHT.takeIf { browse != null }, onClick = browse,
         )
     }
 }

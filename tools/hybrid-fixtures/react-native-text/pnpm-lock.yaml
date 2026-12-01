@@ -1,0 +1,22 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      '@react-native-community/template':
+        specifier: 0.83.10
+        version: 0.83.10
+
+packages:
+
+  '@react-native-community/template@0.83.10':
+    resolution: {integrity: sha512-aao48+jcV9j4pgT41dgYnbzGmVsLSI80CeXnqc6bZ/tIqf/zsr0bmwfSPmfVgUITTrj5HYZQBRhZTYo2Jjcq+A==}
+
+snapshots:
+
+  '@react-native-community/template@0.83.10': {}

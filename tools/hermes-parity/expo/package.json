@@ -1,0 +1,13 @@
+{
+  "name": "show-java-hermes-expo-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "packageManager": "pnpm@12.9.1",
+  "dependencies": {
+    "expo": "55.0.27",
+    "expo-updates": "55.0.33",
+    "react": "19.2.0",
+    "react-native": "0.83.10"
+  }
+}

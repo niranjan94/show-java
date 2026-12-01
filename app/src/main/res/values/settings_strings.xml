@@ -52,6 +52,7 @@
     <string name="settings_license_notices">Third-party notices</string>
     <string name="settings_license_jadx_notice">JADX notices</string>
     <string name="settings_license_smali">Smali dexlib2</string>
+    <string name="settings_license_hermes">Hermes opcode definitions</string>
     <string name="settings_license_vineflower_notice">Vineflower notices</string>
     <string name="settings_license_dex2jar_notice">Dex2jar notices</string>
     <string name="settings_license_asm">ASM</string>

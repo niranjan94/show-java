@@ -19,3 +19,5 @@ Desugar JDK Libraries 2.1.5 is distributed under the GNU General Public License,
 AndroidX libraries, Gson, the Kotlin standard library, kotlinx.coroutines, and kotlinx.serialization are distributed under the Apache License 2.0. A copy of the license is in JADX-Apache-2.0.txt. AndroidX also includes a separate protobuf notice in META-INF/androidx/datastore/datastore-preferences-external-protobuf/LICENSE.txt.
 
 Smali dexlib2 3.0.9 is distributed under BSD 3-Clause and Apache 2.0 terms. See Smali-LICENSE.txt. Source is available at https://github.com/google/smali.
+
+The Hermes disassembly opcode profiles are derived from Meta Platforms, Inc. and affiliates' Hermes bytecode definitions under the MIT License. See Hermes-MIT.txt. Source is available at https://github.com/facebook/hermes.

@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Show Java Hermes fixture",
+    "slug": "show-java-hermes-fixture",
+    "android": {
+      "package": "com.njlabs.showjava.fixture.expo"
+    },
+    "jsEngine": "hermes",
+    "plugins": ["expo-updates"],
+    "runtimeVersion": "1.0.0",
+    "updates": {
+      "checkAutomatically": "NEVER",
+      "url": "https://example.invalid/show-java-hermes-fixture",
+      "useEmbeddedUpdate": true
+    }
+  }
+}

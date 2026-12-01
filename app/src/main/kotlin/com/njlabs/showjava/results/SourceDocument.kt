@@ -65,16 +65,40 @@ internal class SourceDocument private constructor(
             load: (Int, () -> Unit) -> List<String>,
             copy: (() -> Unit) -> String?,
         ): SourceDocument {
+            val size = channel.size()
+            return indexPages(size, checkActive, { channel.readTextPage(it, size) }, load, copy)
+        }
+
+        fun textSegment(bytes: ByteArray, checkActive: () -> Unit): SourceDocument {
+            val size = bytes.size.toLong()
+            fun page(number: Long): SourcePage = readSourceTextPage(number, size) { offset, length ->
+                bytes.copyOfRange(offset.toInt(), offset.toInt() + length)
+            }
+            return indexPages(size, checkActive, ::page, { index, active ->
+                active()
+                page(index.toLong()).lines
+            }) { active ->
+                active()
+                bytes.takeIf { it.size <= MAX_CLIPBOARD_BYTES }?.toString(Charsets.UTF_8)
+            }
+        }
+
+        private fun indexPages(
+            size: Long,
+            checkActive: () -> Unit,
+            readPage: (Long) -> SourcePage,
+            load: (Int, () -> Unit) -> List<String>,
+            copy: (() -> Unit) -> String?,
+        ): SourceDocument {
             val pages = mutableListOf<Page>()
             var row = 0
             var line = 1L
             var continued = false
-            val size = channel.size()
             val pageCount = (size - 1).coerceAtLeast(0) / SOURCE_PAGE_BYTES + 1
             if (pageCount > Int.MAX_VALUE / SOURCE_PAGE_BYTES) throw IOException("Source is too large to index")
             for (number in 0 until pageCount) {
                 checkActive()
-                val page = channel.readTextPage(number, size)
+                val page = readPage(number)
                 val last = line + page.lines.lastIndex
                 pages += Page(row, line, last, continued)
                 row += page.lines.size

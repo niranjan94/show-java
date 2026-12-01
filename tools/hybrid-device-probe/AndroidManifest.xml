@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.showjava.verification">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="29" />
+    <application android:label="Hybrid verification">
+        <activity android:name=".ShareActivity" android:exported="true" />
+        <provider android:name=".FixtureProvider" android:authorities="org.showjava.verification.documents"
+            android:permission="android.permission.MANAGE_DOCUMENTS" android:exported="true"
+            android:grantUriPermissions="true">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+    <instrumentation android:name=".AccessibilityProbe" android:targetPackage="org.showjava.verification" />
+</manifest>

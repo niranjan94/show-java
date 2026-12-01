@@ -1,0 +1,5 @@
+{
+  "appId": "com.njlabs.fixture.ionic",
+  "appName": "Ionic Capacitor fixture",
+  "webDir": "dist"
+}
