@@ -3,11 +3,15 @@ name: Android CI
 on:
   push:
     branches: [development, modernization/compose-ci]
+    tags: ['play-internal/*']
   pull_request:
     branches: [development, modernization/compose-ci]
 
 permissions:
   contents: read
+
+env:
+  HOTSPOT_NDK_VERSION: '28.2.13676358'
 
 concurrency:
   group: android-${{ github.ref }}
@@ -41,17 +45,53 @@ jobs:
       - name: Prepare Android SDK
         run: |
           if [[ ! -f "$ANDROID_HOME/platforms/android-37.1/android.jar" ||
-                ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]]; then
+                ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ||
+                ! -f "$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION/source.properties" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 \
-              'platforms;android-37.1' 'build-tools;36.0.0' < <(yes)
+              'platforms;android-37.1' 'build-tools;36.0.0' "ndk;$HOTSPOT_NDK_VERSION" < <(yes)
           fi
 
-      - name: Run checks and build packages
+      - name: Prepare HotSpot runtime
+        run: |
+          python3 tools/hotspot-probe/prepare-runtime.py --headless \
+            --spawn-ndk "$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" "$RUNNER_TEMP/show-java-hotspot"
+
+      - name: Run checks and build HotSpot packages
         run: |
           ./gradlew --no-daemon --console=plain --max-workers=2 \
             -Pkotlin.compiler.execution.strategy=in-process \
+            -PhotspotRuntimeDir="$RUNNER_TEMP/show-java-hotspot" \
+            -PhotspotNdkDir="$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" \
             :app:testDebugUnitTest :decompiler:testDebugUnitTest :app:lintDebug :app:lintRelease \
             :app:assembleDebug :app:assembleRelease :app:bundleRelease
+
+      - name: Verify HotSpot bundle and release version
+        run: |
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          entries=$(unzip -Z1 "$bundle")
+          for file in assets/hotspot/worker.jar assets/hotspot/lib/modules lib/arm64-v8a/libjvm.so lib/arm64-v8a/libshowjava_hotspot.so; do
+            grep -Fxq "base/$file" <<< "$entries"
+          done
+          native=$(mktemp -d)
+          trap 'rm -rf "$native"' EXIT
+          unzip -q "$bundle" 'base/lib/arm64-v8a/*.so' -d "$native"
+          for lib in "$native"/base/lib/arm64-v8a/*.so; do
+            alignments=$(readelf -lW "$lib" | awk '$1 == "LOAD" { print $NF }')
+            while IFS= read -r alignment; do
+              if [[ ! "$alignment" =~ ^0x[0-9a-fA-F]+$ ]] || (( alignment < 16384 )); then
+                echo "::error::$(basename "$lib") has invalid ELF alignment for 16 KiB pages: $alignment"
+                exit 1
+              fi
+            done <<< "$alignments"
+          done
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk)
+            version_code=$(sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p" <<< "$badging")
+            if [[ -z "$version_code" || "$GITHUB_REF_NAME" != "play-internal/$version_code" ]]; then
+              echo "::error::Tag must be play-internal/<versionCode>. Built versionCode: $version_code"
+              exit 1
+            fi
+          fi
 
       - name: Prepare downloadable packages
         run: |
@@ -81,3 +121,62 @@ jobs:
             app/build/reports/lint-results-*.html
           if-no-files-found: ignore
           retention-days: 14
+
+  publish-internal:
+    name: Publish to Play internal testing
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    environment: play-internal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: play-internal
+      cancel-in-progress: false
+    steps:
+      - name: Download verified bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: show-java-android-${{ github.sha }}
+          path: dist
+
+      - name: Set up signing JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify upload configuration and sign bundle
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ vars.PLAY_UPLOAD_KEY_ALIAS }}
+          UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+          HAS_PLAY_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" ||
+                -z "$UPLOAD_CERT_SHA256" || "$HAS_PLAY_CREDENTIALS" != true ]]; then
+            echo '::error::Configure the Play upload secrets and variables in the play-internal GitHub environment.'
+            exit 1
+          fi
+          keystore=$(mktemp "$RUNNER_TEMP/show-java-upload.XXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          base64 --decode <<< "$KEYSTORE_BASE64" > "$keystore"
+          fingerprint=$(keytool -exportcert -storetype PKCS12 -keystore "$keystore" \
+            -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum)
+          expected=$(tr -d ':' <<< "$UPLOAD_CERT_SHA256" | tr '[:upper:]' '[:lower:]')
+          if [[ "${fingerprint%% *}" != "$expected" ]]; then
+            echo '::error::Keystore certificate does not match the configured Play upload certificate.'
+            exit 1
+          fi
+          jarsigner -storetype PKCS12 -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
+            -signedjar dist/show-java-release-signed.aab dist/show-java-release-unsigned.aab "$KEY_ALIAS"
+          jarsigner -verify dist/show-java-release-signed.aab
+
+      - name: Upload signed bundle to internal testing
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.njlabs.showjava
+          releaseFiles: dist/show-java-release-signed.aab
+          tracks: internal
+          status: completed
