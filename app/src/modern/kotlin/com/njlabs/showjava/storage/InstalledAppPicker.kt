@@ -1,7 +1,9 @@
 package com.njlabs.showjava.storage
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -45,6 +49,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +62,7 @@ import com.njlabs.showjava.R
 import com.njlabs.showjava.ui.AppGlyph
 import com.njlabs.showjava.ui.AppIcon
 import com.njlabs.showjava.ui.AppInitialTile
+import com.njlabs.showjava.ui.appInitialTileSize
 import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,6 +74,10 @@ internal fun InstalledAppPicker(
     onSelect: (InstalledApp) -> Unit,
 ) {
     val packages = LocalContext.current.packageManager
+    val iconSizePx = with(LocalDensity.current) { appInitialTileSize.roundToPx().coerceAtLeast(1) }
+    val icons = remember(packages, LocalConfiguration.current, iconSizePx) {
+        InstalledAppIcons(packages, iconSizePx)
+    }
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
@@ -179,22 +189,37 @@ internal fun InstalledAppPicker(
                 }
             }
             items(matching, key = { "app:${it.packageName}" }) { app ->
-                InstalledAppRow(app) { onSelect(app) }
+                InstalledAppRow(app, icons) { onSelect(app) }
             }
         }
     }
 }
 
 @Composable
-private fun InstalledAppRow(app: InstalledApp, onClick: () -> Unit) {
+private fun InstalledAppRow(app: InstalledApp, icons: InstalledAppIcons, onClick: () -> Unit) {
     val title = app.label.ifBlank { app.packageName }
+    var icon by remember(icons, app.packageName) { mutableStateOf(icons.cached(app.packageName)) }
+    LaunchedEffect(icons, app.packageName) {
+        if (icon == null) icon = icons.load(app.packageName)
+    }
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        AppInitialTile(title, app.packageName)
+        Box(Modifier.size(appInitialTileSize).clearAndSetSemantics {}) {
+            val bitmap = icon
+            if (bitmap == null) {
+                AppInitialTile(title, app.packageName)
+            } else {
+                Image(
+                    bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (title != app.packageName) {
