@@ -17,6 +17,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
+internal const val DEX2JAR_DECODER_RESOURCE = "/com/njlabs/showjava/decompiler/dex2jar-hex.bin"
+
 internal fun <T> DecompilerRequest.withClassJar(decompile: (File) -> T): T {
     if (format == InputFormat.JAR) return decompile(input)
 
@@ -59,7 +61,7 @@ private fun writeClasses(dex: DataInputStream, output: ZipOutputStream, classes:
     DexFileReader(dex.readBytes()).accept(nodes)
     val converter = object : ExDex2Asm(BaseDexExceptionHandler()) {
         override fun getHexClassAsStream(): InputStream =
-            javaClass.getResourceAsStream("/res/dex2jar-hex.bin")
+            javaClass.getResourceAsStream(DEX2JAR_DECODER_RESOURCE)
                 ?: super.getHexClassAsStream()
                 ?: throw IOException("Dex2jar array decoder is missing")
     }

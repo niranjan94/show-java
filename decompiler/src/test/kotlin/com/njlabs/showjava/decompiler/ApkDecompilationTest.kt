@@ -86,7 +86,7 @@ class ApkDecompilationTest {
 
     @Test
     fun includesTheDecoderForLargeArrayConstants() {
-        assertNotNull(javaClass.getResource("/res/dex2jar-hex.bin"))
+        assertNotNull(javaClass.getResource(DEX2JAR_DECODER_RESOURCE))
         val data = ByteArray(600) { it.toByte() }
         val bytes = dex("LargeArray", "[B") {
             visitConstStmt(Op.CONST_16, 0, data.size)

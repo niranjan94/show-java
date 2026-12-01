@@ -32,7 +32,8 @@ def dex2jarResources = tasks.register('dex2jarResources', Jar) {
     from({ zipTree(upstreamDexTranslator.singleFile) }) {
         // Android compiles .class entries to DEX, but the translator reads this entry as JVM bytecode.
         include 'res/Hex.class'
-        rename { 'dex2jar-hex.bin' }
+        includeEmptyDirs = false
+        eachFile { path = 'com/njlabs/showjava/decompiler/dex2jar-hex.bin' }
     }
 }
 
