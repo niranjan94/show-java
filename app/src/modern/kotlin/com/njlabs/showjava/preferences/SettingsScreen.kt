@@ -121,6 +121,7 @@ private enum class LicenseDocument(
     CFR(R.string.engine_cfr, "META-INF/LICENSE-cfr.txt", false),
     JADX(R.string.engine_jadx, "licenses/JADX-Apache-2.0.txt"),
     JADX_NOTICES(R.string.settings_license_jadx_notice, "licenses/JADX-NOTICE.txt"),
+    SMALI(R.string.settings_license_smali, "licenses/Smali-LICENSE.txt"),
     VINEFLOWER(R.string.engine_vineflower, "META-INF/LICENSE-vineflower.txt", false),
     VINEFLOWER_NOTICES(R.string.settings_license_vineflower_notice, "META-INF/NOTICE-vineflower.txt", false),
     SLF4J(R.string.settings_license_slf4j, "licenses/SLF4J.txt"),
@@ -341,17 +342,17 @@ private fun SettingsOverview(
 @Composable
 private fun storageSummary(jobs: JobUiState): String {
     if (!jobs.available) return stringResource(R.string.settings_apps_and_storage_hint)
-    val results = jobs.snapshot.results
+    val results = jobs.snapshot.artifacts
     val count = pluralStringResource(R.plurals.settings_result_count, results.size, results.size)
     val olderResults = results.drop(1)
-    if (olderResults.any { it.sourceBytes == null }) return count
+    if (olderResults.any { it.storageBytes == null }) return count
     val locale = LocalConfiguration.current.locales[0]
     val number = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 } }
     val mib = 1024.0 * 1024.0
     return stringResource(
         R.string.settings_storage_summary,
         count,
-        number.format(olderResults.sumOf { it.sourceBytes ?: 0L } / mib),
+        number.format(olderResults.sumOf { it.storageBytes ?: 0L } / mib),
         number.format(OLDER_RESULTS_LIMIT_BYTES / mib),
     )
 }

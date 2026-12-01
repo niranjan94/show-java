@@ -59,7 +59,9 @@ import androidx.compose.ui.unit.sp
 import com.njlabs.showjava.JobUiState
 import com.njlabs.showjava.R
 import com.njlabs.showjava.jobs.DecompileResult
+import com.njlabs.showjava.jobs.InspectionResult
 import com.njlabs.showjava.jobs.OLDER_RESULTS_LIMIT_BYTES
+import com.njlabs.showjava.jobs.PublishedArtifact
 import com.njlabs.showjava.jobs.RESULT_HISTORY_LIMIT
 import com.njlabs.showjava.ui.AppGlyph
 import com.njlabs.showjava.ui.AppIcon
@@ -72,12 +74,12 @@ import java.util.UUID
 internal fun ResultHistoryScreen(
     jobs: JobUiState,
     scroll: LazyListState,
-    onOpen: (UUID) -> Unit,
+    onOpen: (PublishedArtifact) -> Unit,
     onDelete: (UUID) -> Unit,
     onBack: () -> Unit,
     onLegacyHistory: (() -> Unit)? = null,
 ) {
-    val results = jobs.snapshot.results
+    val results = jobs.snapshot.artifacts
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
     val canDelete = jobs.available && !jobs.busy
     val message = when {
@@ -105,7 +107,7 @@ internal fun ResultHistoryScreen(
                 }
             }
             itemsIndexed(results, key = { _, result -> result.id.toString() }) { index, result ->
-                HistoryResultRow(result, index == 0, canDelete, { onOpen(result.id) }) {
+                HistoryResultRow(result, index == 0, canDelete, { onOpen(result) }) {
                     deleteId = result.id.toString()
                 }
             }
@@ -127,8 +129,14 @@ internal fun ResultHistoryScreen(
             title = { Text(stringResource(R.string.history_delete_title, sourceLabel(result.inputName)),
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Normal) },
             text = {
-                val files = pluralStringResource(R.plurals.job_source_count, result.fileCount, result.fileCount)
-                Text(stringResource(R.string.history_delete_confirm, files))
+                val message = when (result) {
+                    is DecompileResult -> {
+                        val files = pluralStringResource(R.plurals.job_source_count, result.fileCount, result.fileCount)
+                        stringResource(R.string.history_delete_confirm, files)
+                    }
+                    is InspectionResult -> stringResource(R.string.inspection_history_delete_confirm)
+                }
+                Text(message)
             },
             shape = RoundedCornerShape(28.dp),
             containerColor = MaterialTheme.colorScheme.surface,
@@ -150,10 +158,10 @@ internal fun ResultHistoryScreen(
 }
 
 @Composable
-private fun HistoryRetention(results: List<DecompileResult>) {
+private fun HistoryRetention(results: List<PublishedArtifact>) {
     val context = LocalContext.current
-    val savedBytes = results.takeIf { list -> list.all { it.sourceBytes != null } }
-        ?.sumOf { it.sourceBytes ?: 0L }
+    val savedBytes = results.takeIf { list -> list.all { it.storageBytes != null } }
+        ?.sumOf { it.storageBytes ?: 0L }
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
@@ -185,16 +193,24 @@ private fun HistoryRetention(results: List<DecompileResult>) {
 }
 
 @Composable
-private fun HistoryResultRow(result: DecompileResult, newest: Boolean, canDelete: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun HistoryResultRow(result: PublishedArtifact, newest: Boolean, canDelete: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     val date = remember(result.completedAt) {
         result.completedAt?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) }
     }
-    val fileCount = pluralStringResource(R.plurals.history_file_count, result.fileCount, result.fileCount)
-    val engine = result.engine?.let { stringResource(it.label) }
-    val size = result.sourceBytes?.let { Formatter.formatShortFileSize(context, it) }
     val title = sourceLabel(result.inputName)
-    val details = listOfNotNull(fileCount, engine, size).joinToString(" · ")
+    val details = when (result) {
+        is DecompileResult -> listOfNotNull(
+            stringResource(R.string.inspection_history_java),
+            pluralStringResource(R.plurals.job_source_count, result.fileCount, result.fileCount),
+            result.engine?.let { stringResource(it.label) },
+            result.sourceBytes?.let { Formatter.formatShortFileSize(context, it) },
+        )
+        is InspectionResult -> listOf(
+            stringResource(R.string.inspection_report),
+            pluralStringResource(R.plurals.inspection_history_review_count, result.reviewCount, result.reviewCount),
+        )
+    }.joinToString(" · ")
     val dateLabel = when {
         newest && date != null -> stringResource(R.string.history_newest_date, date)
         newest -> stringResource(R.string.history_newest)

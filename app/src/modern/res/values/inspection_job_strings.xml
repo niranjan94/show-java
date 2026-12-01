@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inspection_without_decompiling">Without decompiling</string>
+    <string name="inspection_action">Inspect APK</string>
+    <string name="inspection_action_detail">Report in seconds</string>
+    <string name="inspection_decompile_to_java">Decompile to Java</string>
+    <string name="inspection_bytecode_action">Inspect APK with code signals</string>
+    <string name="inspection_bytecode_detail">Also check DEX for selected TLS and WebView settings</string>
+    <string name="inspection_bytecode_running">Checking selected TLS and WebView settings in DEX</string>
+    <string name="inspection_open_report">Open inspection report</string>
+    <string name="inspection_starting">Starting inspection…</string>
+    <string name="inspection_running">Inspecting…</string>
+    <string name="inspection_publishing">Publishing report</string>
+    <string name="inspection_no_java">No Java needed · usually a few seconds</string>
+    <string name="inspection_scan_step">APK parts, signatures, manifest, and network policy</string>
+    <string name="inspection_notification_working">Inspecting APK</string>
+    <string name="inspection_cancelled">Inspection cancelled.</string>
+    <string name="inspection_interrupted">Android interrupted the inspection. Run it again to create a report.</string>
+    <string name="inspection_memory">The inspection ran out of worker memory.</string>
+    <string name="inspection_start_failed">Unable to start the inspection worker.</string>
+    <string name="inspection_limit">The APK or report exceeded an inspection limit.</string>
+    <string name="inspection_failed">Unable to complete the inspection.</string>
+    <string name="inspection_loading_report">Loading inspection report…</string>
+    <string name="inspection_report_unavailable">Unable to read this inspection report.</string>
+    <string name="inspection_history_java">Java result</string>
+    <string name="inspection_history_delete_confirm">This removes the inspection report from Show Java. Exported JSON reports stay where you saved them.</string>
+    <plurals name="inspection_running_parts">
+        <item quantity="one">Inspect APK · %1$d part</item>
+        <item quantity="other">Inspect APK · %1$d parts</item>
+    </plurals>
+    <plurals name="inspection_running_progress">
+        <item quantity="one">Inspecting… %1$d of %2$d part</item>
+        <item quantity="other">Inspecting… %1$d of %2$d parts</item>
+    </plurals>
+    <plurals name="inspection_history_review_count">
+        <item quantity="one">%1$,d to review</item>
+        <item quantity="other">%1$,d to review</item>
+    </plurals>
+</resources>

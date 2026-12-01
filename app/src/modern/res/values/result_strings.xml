@@ -7,7 +7,7 @@
     </plurals>
     <string name="history_loading">Loading results…</string>
     <string name="history_unavailable">Unable to read saved results.</string>
-    <string name="history_empty">Completed decompilations appear here.</string>
+    <string name="history_empty">Java results and inspection reports appear here.</string>
     <plurals name="history_retention_count">
         <item quantity="one">%1$d of %2$d result</item>
         <item quantity="other">%1$d of %2$d results</item>
@@ -16,7 +16,7 @@
         <item quantity="one">%1$d of %2$d result · %3$s stored</item>
         <item quantity="other">%1$d of %2$d results · %3$s stored</item>
     </plurals>
-    <string name="history_retention_summary">Show Java keeps the newest result. Up to nine older results share %1$d MiB. Export a ZIP to keep a copy.</string>
+    <string name="history_retention_summary">Show Java keeps the newest result. Up to nine older results share %1$d MiB. Export a result to keep a copy.</string>
     <string name="history_newest">Newest</string>
     <string name="history_newest_date">Newest · %1$s</string>
     <plurals name="history_file_count">
@@ -32,7 +32,7 @@
     <string name="history_delete_confirm">This removes %1$s from Show Java. Exported ZIPs stay where you saved them.</string>
     <string name="history_delete_cancel">Cancel</string>
     <string name="history_delete_failed">Unable to delete the saved result. Try again.</string>
-    <string name="history_result_in_use">Close the sources and wait for any export to finish before deleting this result.</string>
+    <string name="history_result_in_use">Close the result and wait for any export to finish before deleting it.</string>
     <string name="result_back">Back</string>
     <string name="result_loading">Loading sources…</string>
     <string name="result_unavailable">Unable to read these sources.</string>

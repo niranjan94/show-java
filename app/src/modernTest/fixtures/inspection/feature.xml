@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="test.fixture.inspection" split="feature" android:isFeatureSplit="true"
+    android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="30" />
+    <application android:hasCode="false">
+        <receiver android:name=".FeatureReceiver" android:permission="test.fixture.inspection.GUARD">
+            <intent-filter>
+                <action android:name="test.fixture.inspection.ACTION" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

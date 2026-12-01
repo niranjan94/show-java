@@ -67,6 +67,7 @@ android {
 dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation project(':decompiler')
+    implementation 'com.android.tools.build:apksig:9.5.3'
     implementation platform('androidx.compose:compose-bom:2026.11.01')
     implementation 'androidx.activity:activity-compose:1.13.0'
     implementation 'androidx.compose.material3:material3'
@@ -77,6 +78,8 @@ dependencies {
     implementation 'androidx.navigation3:navigation3-runtime:1.2.2'
     implementation 'androidx.navigation3:navigation3-ui:1.2.2'
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-core:1.13.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0'
+    implementation 'com.android.tools.smali:smali-dexlib2:3.0.9'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250517'
 }

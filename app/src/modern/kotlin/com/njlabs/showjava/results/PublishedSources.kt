@@ -99,6 +99,17 @@ internal class PublishedSources(private val noBackupDirectory: () -> File, priva
             }, copy = { active -> withSource(relative, name, active) { it.copySourceText(active) } })
         }
 
+    fun containsSource(relative: String, name: String): Boolean = try {
+        withDirectory(relative) { directory ->
+            val child = component(name)
+            name.endsWith(".java") &&
+                directory.getFileAttributeView(child, BasicFileAttributeView::class.java, NOFOLLOW_LINKS)
+                    .readAttributes().isRegularFile
+        }
+    } catch (_: IOException) {
+        false
+    }
+
     private fun <T> withSource(relative: String, name: String, checkActive: () -> Unit, read: (SeekableByteChannel) -> T): T =
         withDirectory(relative) { directory ->
             checkActive()

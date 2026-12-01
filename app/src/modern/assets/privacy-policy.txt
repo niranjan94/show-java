@@ -4,10 +4,10 @@ This policy covers the offline edition of Show Java for Android (com.njlabs.show
 
 Show Java processes files on your device. Its developer receives no personal information or file content from this edition. You can use the app without an account.
 
-When you open a file, Show Java reads the file you select or share and saves a working copy in private app storage. The installed-app picker reads the names of visible launchable apps and copies the base APK and installed split APKs of the app you choose. Decompiled Java, the current file selection, and preferences stay in private app storage protected by Android's app sandbox.
+When you open a file, Show Java reads the file you select or share and saves a working copy in private app storage. The installed-app picker reads the names of visible launchable apps and copies the base APK and installed split APKs of the app you choose. Decompiled Java, APK inspection reports, the current file selection, and preferences stay in private app storage protected by Android's app sandbox.
 
-Legacy History uses a read-only grant for the folder you link. It keeps the grant across sessions so you can reopen that history. If you choose a location in Android's save picker, Show Java writes the ZIP there. The document provider you choose handles any storage or syncing under its own privacy policy.
+Legacy History uses a read-only grant for the folder you link. It keeps the grant across sessions so you can reopen that history. If you choose a location in Android's save picker, Show Java writes the ZIP or JSON report there. The document provider you choose handles any storage or syncing under its own privacy policy.
 
-You can delete saved results in Result History. Show Java also prunes older results to limit private storage use. Selecting another input replaces the previous selection. Android's Clear storage option removes the app's local data and saved access, and uninstalling removes its private files from the device. You manage original files and exported ZIPs in their chosen locations.
+You can delete saved results in History. Show Java also prunes older results to limit private storage use. Selecting another input replaces the previous selection. Android's Clear storage option removes the app's local data and saved access, and uninstalling removes its private files from the device. You manage original files and exports in their chosen locations.
 
 For privacy questions, contact Niranjan Rajendran at me@niranjan.io.

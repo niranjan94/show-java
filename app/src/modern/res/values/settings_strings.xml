@@ -48,6 +48,7 @@
     <string name="settings_included_licenses">Included licences</string>
     <string name="settings_license_notices">Third-party notices</string>
     <string name="settings_license_jadx_notice">JADX notices</string>
+    <string name="settings_license_smali">Smali dexlib2</string>
     <string name="settings_license_vineflower_notice">Vineflower notices</string>
     <string name="settings_license_slf4j">SLF4J</string>
     <string name="settings_license_desugar">Desugar JDK Libraries</string>

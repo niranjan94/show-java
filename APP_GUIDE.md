@@ -1,6 +1,6 @@
 # Show Java app guide
 
-Show Java reconstructs Java source from Android apps and compiled files on Android 10 and newer. You can pick an installed app, open a file, browse the generated source, and save it as a ZIP. Decompilation runs on your device and works offline. The app is ad-free and requires no account.
+Show Java reconstructs Java source from Android apps and compiled files and inspects APK configuration on Android 10 and newer. You can browse and export either result. Decompilation and inspection run on your device and work offline. The app is ad-free and requires no account.
 
 ## Supported inputs
 
@@ -12,7 +12,7 @@ Show Java reconstructs Java source from Android apps and compiled files on Andro
 
 The installed-app picker imports the base APK and any split APKs currently installed for that app. These can include code from feature modules and device-specific resources. Show Java analyzes the installed parts together, so the generated Java can include references between the base app and its features. Features that Android downloads on demand are included once they are installed on the device.
 
-The input limit is 2 GiB, combined across all APK parts for an installed app. New results contain reconstructed Java. Split-only resource names can remain unresolved, and full APK resource extraction and legacy ODEX decompilation are unsupported in this version.
+The input limit is 2 GiB, combined across all APK parts for an installed app. Decompilation results contain reconstructed Java. Split-only resource names can remain unresolved, and full APK resource extraction and legacy ODEX decompilation are unsupported in this version.
 
 ## Decompile workspace
 
@@ -22,7 +22,7 @@ When you open or share a file from another app, Show Java prepares it in the wor
 
 For a JAR, tap the engine shown under **Decompiler**, choose CFR, JADX, or Vineflower in the **Choose a decompiler** sheet, and tap **Done**. This choice applies to the staged JAR. Set the default for future JARs in Settings. APKs, installed apps, and raw DEX files automatically use JADX.
 
-Tap **Decompile** to start. The job screen shows when the app is preparing the input, starting, decompiling, or saving sources. JADX jobs can show the number of classes processed once the engine has loaded its class list. You can leave the app while the job runs or tap **Cancel** to stop it. Show Java runs one decompilation at a time. On Android 13 and newer, **Enable job notifications** appears when notifications are disabled. If you enabled **Show worker memory** before starting, the screen can also display the worker's Java heap usage and limit.
+Tap **Decompile to Java** for an APK or **Decompile** for other inputs. The job screen shows when the app is preparing the input, starting, decompiling, or saving sources. JADX jobs can show the number of classes processed once the engine has loaded its class list. You can leave the app while the job runs or tap **Cancel** to stop it. Show Java runs one job at a time. On Android 13 and newer, **Enable job notifications** appears when notifications are disabled. If you enabled **Show worker memory** before starting, the screen can also display the worker's Java heap usage and limit.
 
 After a successful job, **Decompiled** shows the number of Java files and the processing time when available. Tap **Open files** to browse the result, **Export ZIP** to save it, **View history** to see saved results, or **Choose another input** to start with a new file or installed app. Open **App options → Use current input again** to rerun the same input. The menu also opens **Settings** and **Legacy history**.
 
@@ -35,17 +35,25 @@ After a successful job, **Decompiled** shows the number of Java files and the pr
 
 Completed results remain available after a failed, cancelled, or interrupted job.
 
+## Inspect an APK
+
+Stage an APK file or an installed app, then tap **Without decompiling → Inspect APK**. The scan reads the staged base and available splits. Tap **Open inspection report** when it finishes. The report shows package and signing information, permissions, entry points, app settings, and network policy. Tap **Coverage** to see skipped checks and missing or unreadable parts, including the missing base when you open a standalone split.
+
+Open **Findings** to filter **Review**, **Info**, and **Not checked**. Tap a finding to see its evidence and originating split. Use **Inspect APK with code signals** for an optional pass over packaged DEX for selected TLS and WebView settings. A DEX finding can open the matching source file if you decompiled the same selected APK and the source is available.
+
+Open **Report options → Export JSON** to save a versioned report with masked evidence. Use **Compare reports** in the same menu when History contains another report for the package.
+
 ## Installed apps picker
 
 Open **Choose an installed app** from the workspace, the **Change** menu, or **Choose another input**. Search by app name or package name, clear the search with the **X** inside the search field, or turn on **Show system apps** to include visible system apps. The list covers launchable apps Android makes visible in your current profile. Tap a row to import that app and return to the workspace, or close the sheet to keep the current selection.
 
 ## Result history
 
-Open **View history** from the workspace or **Manage saved results** under **Settings → Apps & storage**. **History** lists completed results newest first, with their Java file count and available details such as engine, size, and date. Tap a result to browse or export it.
+Open **View history** from the workspace or **Manage saved results** under **Settings → Apps & storage**. **History** lists Java results and inspection reports newest first. Each row shows its type, a short summary, and the date when available. Tap a result to browse or export it.
 
 To remove a result, open its options menu, tap **Delete**, and confirm. Close the result and finish any active export if the app says it is in use. **Legacy history** at the bottom opens results saved by older versions.
 
-Show Java keeps the newest result plus up to nine older results sharing 256 MiB. An open result or active export can temporarily defer cleanup. Export a ZIP when you want to keep a copy outside the app's history.
+Show Java keeps the newest result plus up to nine older results sharing 256 MiB. An open result or active export can temporarily defer cleanup. Export Java sources as a ZIP or an inspection report as JSON to keep a copy outside the app's history.
 
 ## Source and file viewer
 
@@ -81,4 +89,4 @@ Open **App options → Settings**. On a wide screen the sections appear beside t
 
 ## Where files are kept
 
-Show Java stores the current input copy, decompiled results, and preferences in private app storage. Selecting a different input replaces that working copy. Exported ZIPs go to the location you choose in Android's save picker, where you manage them alongside your original files. If you choose a cloud-backed location, its document provider handles storage and syncing.
+Show Java stores the current input copy, completed results, and preferences in private app storage. Selecting a different input replaces that working copy. Exported ZIPs and JSON reports go to the location you choose in Android's save picker. If you choose a cloud-backed location, its document provider handles storage and syncing.
