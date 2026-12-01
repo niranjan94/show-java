@@ -77,6 +77,7 @@ import com.njlabs.showjava.storage.InputFormat
 import com.njlabs.showjava.storage.InstalledApp
 import com.njlabs.showjava.storage.StagedInput
 import com.njlabs.showjava.storage.StagedInputStore
+import com.njlabs.showjava.storage.StagedMapping
 import com.njlabs.showjava.storage.decompilerDocumentUri
 import com.njlabs.showjava.storage.inputDocument
 import com.njlabs.showjava.storage.installedApkSet
@@ -334,6 +335,8 @@ internal data class InputUiState(
     val engineOverride: JobEngine? = null,
     val busy: Boolean = false,
     @StringRes val message: Int? = null,
+    val deobfuscationOverride: Boolean? = null,
+    val mapping: StagedMapping? = null,
 ) {
     fun engine(defaultJarEngine: JobEngine, retryEngine: JobEngine? = null): JobEngine? {
         val format = input?.format ?: return null
@@ -430,6 +433,7 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         updateInput(R.string.input_loading) { store.load() }
     }
     private var copyJob: Job? = null
+    private var mappingJob: Job? = null
     private var pendingImport: (suspend () -> StagedInput)? = null
 
     fun acquireResult(id: UUID): OpenResult? = jobStore.openResult(id)
@@ -449,7 +453,9 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
     suspend fun loadJavaLinks(report: InspectionReport, results: List<DecompileResult>): Map<InspectionEvidence, JavaEvidenceLink> =
         withContext(Dispatchers.IO) {
             if (results.isEmpty() || !report.expandedDex) return@withContext emptyMap()
-            val readers = results.map { it.id to PublishedSources({ getApplication<Application>().noBackupFilesDir }, it.id) }
+            val readers = results.filter { !it.deobfuscationEnabled && !it.deobfuscationMappingUsed }
+                .map { it.id to PublishedSources({ getApplication<Application>().noBackupFilesDir }, it.id) }
+            if (readers.isEmpty()) return@withContext emptyMap()
             val cache = mutableMapOf<String, JavaEvidenceLink?>()
             val dexEvidence = report.findings.flatMap { finding -> finding.evidence.filter { dexEntryPath.matches(it.entryPath) } }
             buildMap {
@@ -491,6 +497,7 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         if (copyJob?.isActive == true) return
         copyJob = viewModelScope.launch {
             restoreJob.join()
+            mappingJob?.join()
             while (true) {
                 jobs.first { !it.preparing }
                 val next = pendingImport ?: break
@@ -511,6 +518,64 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         mutableState.value = state.value.copy(message = R.string.input_picker_unavailable)
     }
 
+    fun mappingPickerUnavailable() {
+        mutableState.update { it.copy(message = R.string.workspace_mapping_picker_unavailable) }
+    }
+
+    fun setDeobfuscation(enabled: Boolean) {
+        val current = state.value
+        if (canChangeDecompilationOptions(current)) {
+            mutableState.value = current.copy(deobfuscationOverride = enabled)
+        }
+    }
+
+    fun selectMapping(uri: Uri?, inputId: UUID) {
+        if (uri == null || mappingJob?.isActive == true) return
+        mappingJob = viewModelScope.launch {
+            restoreJob.join()
+            val previous = state.value
+            if (inputId != previous.input?.id || !canChangeDecompilationOptions(previous)) return@launch
+            mutableState.value = previous.copy(busy = true, message = R.string.workspace_mapping_copying)
+            val next = try {
+                val mapping = store.stageMapping { getApplication<Application>().contentResolver.inputDocument(uri) }
+                discardMapping(previous.mapping)
+                previous.copy(mapping = mapping, message = null)
+            } catch (_: OperationCanceledException) {
+                previous
+            } catch (error: InputImportException) {
+                val message = when (error.reason) {
+                    InputImportException.Reason.UNSUPPORTED -> R.string.workspace_mapping_unsupported
+                    InputImportException.Reason.MALFORMED -> R.string.workspace_mapping_invalid
+                    InputImportException.Reason.TOO_LARGE -> R.string.workspace_mapping_too_large
+                    InputImportException.Reason.LOW_STORAGE -> R.string.workspace_mapping_low_storage
+                    else -> R.string.workspace_mapping_unreadable
+                }
+                previous.copy(message = message)
+            } catch (_: IOException) {
+                previous.copy(message = R.string.workspace_mapping_unreadable)
+            } catch (_: SecurityException) {
+                previous.copy(message = R.string.workspace_mapping_unreadable)
+            }
+            mutableState.value = next
+        }
+    }
+
+    fun removeMapping() {
+        val current = state.value
+        if (canChangeDecompilationOptions(current)) {
+            mutableState.value = current.copy(mapping = null, message = null)
+            discardMapping(current.mapping)
+        }
+    }
+
+    private fun canChangeDecompilationOptions(current: InputUiState): Boolean =
+        current.input != null && !current.busy && copyJob?.isActive != true && !jobs.value.busy &&
+            jobs.value.snapshot.job?.phase?.isActive != true
+
+    private fun discardMapping(mapping: StagedMapping?) {
+        if (mapping != null) viewModelScope.launch(Dispatchers.IO) { store.discardMapping(mapping) }
+    }
+
     fun selectEngine(engine: JobEngine) {
         val current = state.value
         val input = current.input ?: return
@@ -519,7 +584,11 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun startDecompilation(preferences: PreferencesViewModel, selectedEngine: JobEngine? = null) {
+    fun startDecompilation(
+        preferences: PreferencesViewModel,
+        selectedEngine: JobEngine? = null,
+        deobfuscationEnabled: Boolean? = null,
+    ) {
         val current = state.value
         val input = current.input ?: return
         if (current.busy || copyJob?.isActive == true || jobs.value.snapshot.job?.phase?.isActive == true) return
@@ -527,7 +596,9 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
             val settings = preferences.readPreferences()
             val engine = selectedEngine?.takeIf { it.supports(input.format) }
                 ?: current.engine(settings.defaultJarEngine) ?: return@updateJob
-            val id = jobStore.enqueue(input, engine) ?: return@updateJob
+            val enabled = deobfuscationEnabled ?: current.deobfuscationOverride ?: settings.defaultDeobfuscation
+            val mapping = current.mapping.takeIf { engine == JobEngine.JADX }
+            val id = jobStore.enqueue(input, engine, deobfuscationEnabled = enabled, mapping = mapping) ?: return@updateJob
             try {
                 DecompileService.start(getApplication(), id, settings.showWorkerMemory)
             } catch (_: RuntimeException) {
@@ -605,7 +676,9 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         val previous = state.value.copy(message = null)
         mutableState.value = previous.copy(busy = true, message = progress)
         mutableState.value = try {
-            InputUiState(input = operation())
+            val input = operation()
+            discardMapping(previous.mapping)
+            InputUiState(input = input)
         } catch (_: OperationCanceledException) {
             previous
         } catch (error: InputImportException) {

@@ -36,6 +36,7 @@
     <string name="settings_apk_engine_hint">JADX by default · change in the workspace</string>
     <string name="settings_dex_engine">DEX files</string>
     <string name="settings_dex_engine_hint">Always JADX</string>
+    <string name="settings_default_deobfuscation">Deobfuscate names by default</string>
     <string name="settings_notifications">Job notifications</string>
     <string name="settings_notifications_hint">Opens Android settings</string>
     <string name="settings_worker_memory">Show worker memory</string>

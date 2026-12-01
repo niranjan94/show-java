@@ -5,7 +5,9 @@ import android.util.Log
 import androidx.annotation.StringRes
 import com.njlabs.showjava.R
 import com.njlabs.showjava.decompiler.CfrEngine
+import com.njlabs.showjava.decompiler.DEOBFUSCATION_MAPPING_LIMIT_BYTES
 import com.njlabs.showjava.decompiler.DecompilerEngine
+import com.njlabs.showjava.decompiler.InvalidDeobfuscationMappingException
 import com.njlabs.showjava.decompiler.JadxEngine
 import com.njlabs.showjava.decompiler.VineflowerEngine
 import com.njlabs.showjava.inspection.FindingState
@@ -17,8 +19,10 @@ import com.njlabs.showjava.inspection.InspectionReport
 import com.njlabs.showjava.inspection.redactInspectionText
 import com.njlabs.showjava.storage.InputFormat
 import com.njlabs.showjava.storage.MAX_APK_PARTS
+import com.njlabs.showjava.storage.MappingFormat
 import com.njlabs.showjava.storage.STAGED_INPUT_LIMIT_BYTES
 import com.njlabs.showjava.storage.StagedInput
+import com.njlabs.showjava.storage.StagedMapping
 import com.njlabs.showjava.storage.apkParts
 import com.njlabs.showjava.storage.isInsufficientStorage
 import com.njlabs.showjava.storage.requireStorageSpace
@@ -91,6 +95,8 @@ internal data class DecompileJob(
     val installedPackage: String? = null,
     val expandedDex: Boolean = false,
     val estimatedSecondsRemaining: Long? = null,
+    val deobfuscationEnabled: Boolean = false,
+    val mappingFormat: MappingFormat? = null,
 ) {
     val isInspection: Boolean get() = engine == null
 
@@ -98,6 +104,8 @@ internal data class DecompileJob(
         require(engine?.supports(inputFormat) ?: (inputFormat == InputFormat.APK))
         require(apkCount in 1..MAX_APK_PARTS && (apkCount == 1 || inputFormat == InputFormat.APK))
         require(apkPartNames.size <= apkCount && (!expandedDex || isInspection))
+        require(!isInspection || !deobfuscationEnabled)
+        require(mappingFormat == null || engine == JobEngine.JADX)
     }
 }
 
@@ -117,6 +125,8 @@ internal data class DecompileResult(
     val engine: JobEngine?,
     val elapsedMillis: Long? = null,
     val inputId: UUID? = null,
+    val deobfuscationEnabled: Boolean = false,
+    val deobfuscationMappingUsed: Boolean = false,
 ) : PublishedArtifact {
     override val storageBytes: Long? get() = sourceBytes
 }
@@ -149,7 +159,7 @@ internal class OpenInspection(val report: InspectionReport, private val release:
     override fun close() = release()
 }
 
-internal class DecompileJobStore(private val root: File) {
+internal class DecompileJobStore(private val root: File, private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime) {
     private var swept = false
     private val preparingInput get() = root.resolve("input.part")
 
@@ -227,8 +237,16 @@ internal class DecompileJobStore(private val root: File) {
         DeleteResultOutcome.DELETED
     }
 
-    suspend fun enqueue(input: StagedInput, engine: JobEngine?, expandedDex: Boolean = false): UUID? = withContext(Dispatchers.IO) {
+    suspend fun enqueue(
+        input: StagedInput,
+        engine: JobEngine?,
+        expandedDex: Boolean = false,
+        deobfuscationEnabled: Boolean = false,
+        mapping: StagedMapping? = null,
+    ): UUID? = withContext(Dispatchers.IO) {
         require(engine?.supports(input.format) ?: (input.format == InputFormat.APK))
+        require(engine != null || !deobfuscationEnabled)
+        require(mapping == null || engine == JobEngine.JADX)
         val context = currentCoroutineContext()
         tryWithPreparation {
             val available = access {
@@ -244,6 +262,16 @@ internal class DecompileJobStore(private val root: File) {
             Files.createDirectory(pending.toPath())
             try {
                 retainInput(input, pending.resolve(retainedInputName(input.format, input.apkCount)), context)
+                if (mapping != null) {
+                    val work = Files.createDirectory(pending.resolve("work").toPath()).toFile()
+                    val attrs = Files.readAttributes(mapping.file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                    if (!attrs.isRegularFile || attrs.size() != mapping.sizeBytes ||
+                        mapping.sizeBytes !in 1..DEOBFUSCATION_MAPPING_LIMIT_BYTES
+                    ) throw InvalidDeobfuscationMappingException()
+                    val target = mapping.format.retainedFile(work)
+                    retainFile(mapping.file, target, mapping.sizeBytes, context, allowLink = false)
+                    if (!target.setReadOnly()) throw IOException("Could not make the retained mapping read-only")
+                }
                 access {
                     val previous = recover(read())
                     if (previous.job?.phase?.isActive == true) return@access null
@@ -252,11 +280,13 @@ internal class DecompileJobStore(private val root: File) {
                     val directory = jobDirectory(id)
                     val job = DecompileJob(
                         id, if (engine == null) redactInspectionText(input.displayName) else input.displayName,
-                        input.format, engine, JobPhase.QUEUED, SystemClock.elapsedRealtime(),
+                        input.format, engine, JobPhase.QUEUED, elapsedRealtime(),
                         input.apkCount, stage = JobStage.STARTING, inputId = input.id,
                         apkPartNames = if (engine == null) input.apkPartNames.map(::redactInspectionText) else emptyList(),
                         installedPackage = input.packageName.takeIf { engine == null },
                         expandedDex = expandedDex,
+                        deobfuscationEnabled = deobfuscationEnabled,
+                        mappingFormat = mapping?.format,
                     )
                     Files.move(pending.toPath(), directory.toPath(), ATOMIC_MOVE)
                     try {
@@ -313,12 +343,22 @@ internal class DecompileJobStore(private val root: File) {
     fun run(id: UUID, decompile: (DecompileJob, List<File>, File, File) -> Int) =
         runJob(id, JobStage.DECOMPILING) { job, files, pending, work, started ->
             Files.createDirectory(pending.toPath())
-            Files.createDirectory(work.toPath())
+            val mapping = job.mappingFormat?.retainedFile(work)
+            if (mapping == null) {
+                Files.createDirectory(work.toPath())
+            } else if (!Files.isRegularFile(mapping.toPath(), NOFOLLOW_LINKS) ||
+                mapping.length() !in 1..DEOBFUSCATION_MAPPING_LIMIT_BYTES
+            ) {
+                throw InvalidDeobfuscationMappingException()
+            }
             val fileCount = decompile(job, files, pending, work)
             if (!advanceStage(id, JobStage.SAVING)) return@runJob null
             val sourceBytes = measureSources(pending, fileCount)
             val elapsedMillis = (System.nanoTime() - started) / 1_000_000
-            DecompileResult(id, job.inputName, fileCount, sourceBytes, System.currentTimeMillis(), job.engine, elapsedMillis, job.inputId)
+            DecompileResult(
+                id, job.inputName, fileCount, sourceBytes, System.currentTimeMillis(), job.engine, elapsedMillis, job.inputId,
+                deobfuscationEnabled = job.deobfuscationEnabled, deobfuscationMappingUsed = mapping != null,
+            )
         }
 
     fun runInspection(
@@ -406,13 +446,14 @@ internal class DecompileJobStore(private val root: File) {
                     val stage = access { read().job?.stage }
                     val fallback = when {
                         error is InspectionLimitException -> JobFailure.SCAN_LIMIT
+                        error is InvalidDeobfuscationMappingException -> JobFailure.MAPPING
                         stage == JobStage.DECOMPILING -> JobFailure.ENGINE
                         stage == JobStage.INSPECTING -> JobFailure.INSPECTION
                         else -> JobFailure.OUTPUT
                     }
                     val reason = error.failureOr(fallback)
                     failure = reason
-                    if (error !is InspectionLimitException) {
+                    if (error !is InspectionLimitException && error !is InvalidDeobfuscationMappingException) {
                         Log.w("DecompileJobStore", "${job.engine?.name ?: "APK inspection"} ${job.inputFormat} failed during $stage ($reason)")
                     }
                     null
@@ -501,7 +542,7 @@ internal class DecompileJobStore(private val root: File) {
         val job = state.job ?: return state
         val phase = when (job.phase) {
             JobPhase.QUEUED -> {
-                if (SystemClock.elapsedRealtime() - job.queuedAt in 0 until START_TIMEOUT_MS) return state
+                if (elapsedRealtime() - job.queuedAt in 0 until START_TIMEOUT_MS) return state
                 JobPhase.INTERRUPTED
             }
             JobPhase.RUNNING, JobPhase.CANCELLING -> {
@@ -608,15 +649,17 @@ internal class DecompileJobStore(private val root: File) {
         files.indices.forEach { index -> retainFile(files[index], targets[index], sizes[index], context) }
     }
 
-    private fun retainFile(sourceFile: File, target: File, expectedSize: Long, context: CoroutineContext) {
+    private fun retainFile(sourceFile: File, target: File, expectedSize: Long, context: CoroutineContext, allowLink: Boolean = true) {
         context.ensureActive()
-        try {
-            Files.createLink(target.toPath(), sourceFile.toPath())
-            return
-        } catch (error: IOException) {
-            if (error.isInsufficientStorage()) throw error
-            // The staging volume may forbid hard links.
-        } catch (_: UnsupportedOperationException) {
+        if (allowLink) {
+            try {
+                Files.createLink(target.toPath(), sourceFile.toPath())
+                return
+            } catch (error: IOException) {
+                if (error.isInsufficientStorage()) throw error
+                // The staging volume may forbid hard links.
+            } catch (_: UnsupportedOperationException) {
+            }
         }
         requireStorageSpace(checkNotNull(target.parentFile), expectedSize)
         sourceFile.inputStream().use { source ->
@@ -700,6 +743,8 @@ internal class DecompileJobStore(private val root: File) {
                 installedPackage = it.optString("installedPackage").ifEmpty { null },
                 expandedDex = it.optBoolean("expandedDex"),
                 estimatedSecondsRemaining = it.optLong("estimatedSecondsRemaining", 0).takeIf { seconds -> seconds > 0 },
+                deobfuscationEnabled = it.optBoolean("deobfuscationEnabled"),
+                mappingFormat = it.optString("mappingFormat").ifEmpty { null }?.let(MappingFormat::valueOf),
             )
         }
         val results = if (json.has("results")) {
@@ -739,6 +784,8 @@ internal class DecompileJobStore(private val root: File) {
             engine = if (json.has("engine")) JobEngine.valueOf(json.getString("engine")) else null,
             elapsedMillis = json.optLong("elapsedMillis", -1).takeIf { it >= 0 },
             inputId = json.optString("inputId").ifEmpty { null }?.let(UUID::fromString),
+            deobfuscationEnabled = json.optBoolean("deobfuscationEnabled"),
+            deobfuscationMappingUsed = json.optBoolean("deobfuscationMappingUsed"),
         )
     }
 
@@ -761,6 +808,8 @@ internal class DecompileJobStore(private val root: File) {
                     job.processedClasses?.let { put("processedClasses", it) }
                     job.totalClasses?.let { put("totalClasses", it) }
                     job.estimatedSecondsRemaining?.let { put("estimatedSecondsRemaining", it) }
+                    if (job.deobfuscationEnabled) put("deobfuscationEnabled", true)
+                    job.mappingFormat?.let { put("mappingFormat", it.name) }
                 })
         }
         json.put("results", JSONArray(state.artifacts.map { result ->
@@ -769,7 +818,10 @@ internal class DecompileJobStore(private val root: File) {
                     when (result) {
                         is DecompileResult -> put("fileCount", result.fileCount).put("sourceBytes", result.sourceBytes)
                             .put("engine", result.engine?.name).put("elapsedMillis", result.elapsedMillis)
-                            .put("inputId", result.inputId?.toString())
+                            .put("inputId", result.inputId?.toString()).apply {
+                                if (result.deobfuscationEnabled) put("deobfuscationEnabled", true)
+                                if (result.deobfuscationMappingUsed) put("deobfuscationMappingUsed", true)
+                            }
                         is InspectionResult -> put("kind", "inspection").put("storageBytes", result.storageBytes)
                             .put("packageName", result.packageName).put("version", result.version).put("reviewCount", result.reviewCount)
                     }

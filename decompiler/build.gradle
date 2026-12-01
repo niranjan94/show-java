@@ -21,7 +21,8 @@ def cfrBaseJar = tasks.register('cfrBaseJar', Jar) {
     from({ zipTree(upstreamCfr.singleFile) }) {
         // Compile the Android replacement from src/main/java into the library.
         exclude 'META-INF/MANIFEST.MF',
-            'org/benf/cfr/reader/bytecode/analysis/variables/VariableNamerDefault.class'
+            'org/benf/cfr/reader/bytecode/analysis/variables/VariableNamerDefault.class',
+            'org/benf/cfr/reader/util/output/IllegalIdentifierReplacement.class'
     }
 }
 

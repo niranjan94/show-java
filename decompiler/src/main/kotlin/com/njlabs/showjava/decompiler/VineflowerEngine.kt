@@ -17,15 +17,13 @@ object VineflowerEngine : DecompilerEngine {
         val output = SourceOutput(request, this)
         request.withClassJar { input ->
             val logger = ErrorLogger()
-            val engine = Fernflower(
-                SourceSaver(output),
-                mapOf(
-                    IFernflowerPreferences.THREADS to "1",
-                    IFernflowerPreferences.SKIP_EXTRA_FILES to "1",
-                    IFernflowerPreferences.DUMP_BYTECODE_ON_ERROR to "0",
-                ),
-                logger,
+            val options = mutableMapOf<String, Any>(
+                IFernflowerPreferences.THREADS to "1",
+                IFernflowerPreferences.SKIP_EXTRA_FILES to "1",
+                IFernflowerPreferences.DUMP_BYTECODE_ON_ERROR to "0",
             )
+            if (request.deobfuscation.enabled) options[IFernflowerPreferences.RENAME_ENTITIES] = "1"
+            val engine = Fernflower(SourceSaver(output), options, logger)
             try {
                 engine.addSource(input.absoluteFile)
                 engine.decompileContext()

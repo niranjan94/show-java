@@ -2,6 +2,7 @@ package com.njlabs.showjava.decompiler
 
 import jadx.api.JadxArgs
 import jadx.api.JadxDecompiler
+import jadx.api.args.GeneratedRenamesMappingFileMode
 import jadx.api.impl.NoOpCodeCache
 import jadx.api.impl.SimpleCodeWriter
 import jadx.api.plugins.JadxPlugin
@@ -9,6 +10,7 @@ import jadx.api.plugins.JadxPluginContext
 import jadx.api.plugins.loader.JadxPluginLoader
 import jadx.api.security.IJadxSecurity
 import jadx.api.usage.impl.EmptyUsageInfoCache
+import jadx.core.dex.nodes.RootNode
 import jadx.core.plugins.files.IJadxFilesGetter
 import jadx.plugins.input.dex.DexInputPlugin
 import jadx.plugins.input.dex.sections.DexConsts
@@ -26,12 +28,17 @@ import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.EnumSet
 import javax.xml.parsers.DocumentBuilderFactory
 
 private const val HEAP_SAMPLE_CLASSES = 16
 private const val REOPEN_HEAP_PERCENT = 88L
 
-internal class JadxAdapter(private val androidSdk: Int) : DecompilerEngine {
+internal class JadxAdapter(
+    private val androidSdk: Int,
+    private val sampleHeapHigh: (() -> Boolean)? = null,
+) : DecompilerEngine {
     override val version = "1.5.6"
     override val supportedFormats = setOf(InputFormat.APK, InputFormat.DEX, InputFormat.JAR)
 
@@ -49,7 +56,7 @@ internal class JadxAdapter(private val androidSdk: Int) : DecompilerEngine {
         output.finish()
     }
 
-    private data class ExportPosition(val classNames: List<String>, val nextClass: Int)
+    private data class ExportPosition(val classNames: List<String>, val aliases: ByteArray?, val nextClass: Int)
 
     private fun writeSession(
         request: DecompilerRequest,
@@ -59,16 +66,21 @@ internal class JadxAdapter(private val androidSdk: Int) : DecompilerEngine {
     ): ExportPosition {
         val temp = Files.createTempDirectory(request.workDirectory.toPath(), "jadx-").toAbsolutePath()
         return JadxDecompiler(sessionArgs(request, inputs, temp)).use { jadx ->
+            val mapping = request.deobfuscation.mappingFile?.let(::JadxMappingPass)
+            mapping?.let(jadx::addCustomPass)
             jadx.load()
+            mapping?.checkApplied()
             installStableThrows(jadx)
             val classes = jadx.classes
             val classNames = position?.classNames ?: classes.map { it.rawName }
+            val aliases = if (request.deobfuscation.enabled || mapping != null) jadxAliasDigest(jadx.root) else null
             if (position == null) {
                 request.onClassProgress?.invoke(0, classes.size)
             } else {
                 check(classNames.size == classes.size && classNames.indices.all { classNames[it] == classes[it].rawName }) {
                     "JADX classes changed between export sessions"
                 }
+                check(aliases.contentEquals(position.aliases)) { "JADX aliases changed between export sessions" }
             }
 
             val runtime = Runtime.getRuntime()
@@ -81,13 +93,14 @@ internal class JadxAdapter(private val androidSdk: Int) : DecompilerEngine {
                 val nextClass = index + 1
                 request.onClassProgress?.invoke(nextClass, classes.size)
                 if (nextClass < classes.size && (nextClass - firstClass) % HEAP_SAMPLE_CLASSES == 0) {
-                    val high = runtime.totalMemory() - runtime.freeMemory() >= heapThreshold
+                    val high = sampleHeapHigh?.invoke()
+                        ?: (runtime.totalMemory() - runtime.freeMemory() >= heapThreshold)
                     // A fresh session drops the retained graphs that JADX built for earlier classes.
-                    if (high && previousSampleHigh) return@use ExportPosition(classNames, nextClass)
+                    if (high && previousSampleHigh) return@use ExportPosition(classNames, aliases, nextClass)
                     previousSampleHigh = high
                 }
             }
-            ExportPosition(classNames, classes.size)
+            ExportPosition(classNames, aliases, classes.size)
         }
     }
 
@@ -99,6 +112,15 @@ internal class JadxAdapter(private val androidSdk: Int) : DecompilerEngine {
             threadsCount = 1
             isSkipResources = true
             isSkipFilesSave = true
+            if (request.deobfuscation.enabled || request.deobfuscation.mappingFile != null) {
+                isDeobfuscationOn = request.deobfuscation.enabled
+                deobfuscationMinLength = 3
+                deobfuscationMaxLength = 64
+                isFsCaseSensitive = false
+                renameFlags = EnumSet.allOf(JadxArgs.RenameEnum::class.java)
+                // Generated JOBF files omit renamed parent packages, so each session regenerates aliases.
+                generatedRenamesMappingFileMode = GeneratedRenamesMappingFileMode.IGNORE
+            }
             // Finally extraction uses Collection.toArray(IntFunction), added in API 33.
             if (androidSdk < 33) isExtractFinally = false
             codeCache = NoOpCodeCache.INSTANCE
@@ -191,4 +213,32 @@ internal class JadxAdapter(private val androidSdk: Int) : DecompilerEngine {
             const val MIN_PROBE_BYTES = 1024 * 1024L
         }
     }
+}
+
+private fun jadxAliasDigest(root: RootNode): ByteArray {
+    val digest = MessageDigest.getInstance("SHA-256")
+    fun record(kind: Char, rawName: String, alias: String) {
+        digest.update(kind.code.toByte())
+        for (value in arrayOf(rawName, alias)) {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            for (shift in 24 downTo 0 step 8) digest.update((bytes.size ushr shift).toByte())
+            digest.update(bytes)
+        }
+    }
+    for (pkg in root.packages) {
+        if (pkg.hasAlias() || pkg.hasParentAlias()) record('p', pkg.fullName, pkg.aliasPkgInfo.fullName)
+    }
+    for (clazz in root.classes) {
+        val cls = clazz.classInfo
+        if (cls.hasAlias() || cls.hasAliasPkg()) record('c', cls.rawName, cls.aliasFullName)
+        for (field in clazz.fields) {
+            val info = field.fieldInfo
+            if (info.hasAlias()) record('f', info.rawFullId, info.alias)
+        }
+        for (method in clazz.methods) {
+            val info = method.methodInfo
+            if (info.hasAlias()) record('m', info.rawFullId, info.alias)
+        }
+    }
+    return digest.digest()
 }

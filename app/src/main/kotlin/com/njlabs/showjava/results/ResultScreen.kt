@@ -714,7 +714,7 @@ private fun rememberResultExport(result: DecompileResult, sources: PublishedSour
                 var written = 0
                 val updateInterval = (result.fileCount - 1).coerceAtLeast(0) / 100 + 1
                 try {
-                    val outcome = exportResultZip(context.contentResolver, uri, sources, result.fileCount, signal) {
+                    val outcome = exportResultZip(context.contentResolver, uri, sources, signal) {
                         written++
                         if (written == result.fileCount || written % updateInterval == 0) {
                             writtenFiles = written
