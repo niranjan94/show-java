@@ -1,5 +1,7 @@
 # Show Java
 
+<img src="docs/assets/show-java-logo.png" alt="Show Java logo" width="96">
+
 Show Java is an ad-free, offline APK, JAR, and DEX decompiler for Android 10 and newer. It reconstructs Java source on your device. [Google Play listing](https://play.google.com/store/apps/details?id=com.njlabs.showjava) · [Legacy releases](https://github.com/niranjan94/show-java/releases)
 
 ## Formats and engines
