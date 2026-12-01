@@ -9,6 +9,7 @@ import jadx.api.plugins.JadxPlugin
 import jadx.api.plugins.JadxPluginContext
 import jadx.api.plugins.loader.JadxPluginLoader
 import jadx.api.security.IJadxSecurity
+import jadx.api.usage.impl.EmptyUsageInfoCache
 import jadx.core.plugins.files.IJadxFilesGetter
 import jadx.plugins.input.dex.DexInputPlugin
 import jadx.plugins.input.dex.sections.DexConsts
@@ -32,15 +33,67 @@ object JadxEngine : DecompilerEngine {
     override val version = "1.5.6"
     override val supportedFormats = setOf(InputFormat.APK, InputFormat.DEX, InputFormat.JAR)
 
+    private const val HEAP_SAMPLE_CLASSES = 16
+    private const val REOPEN_HEAP_PERCENT = 88L
+
     // JADX changes its process-wide temporary directory on load and close.
     private val lifecycleLock = Any()
 
     override fun decompile(request: DecompilerRequest): Int = synchronized(lifecycleLock) {
         val output = SourceOutput(request, this)
         require(request.splitApks.all(File::isFile)) { "APK splits must be files" }
+        val inputs = (listOf(request.input) + request.splitApks).map(File::getAbsoluteFile)
+        var position = writeSession(request, inputs, output, null)
+        while (position.nextClass < position.classNames.size) {
+            position = writeSession(request, inputs, output, position)
+        }
+        output.finish()
+    }
+
+    private data class ExportPosition(val classNames: List<String>, val nextClass: Int)
+
+    private fun writeSession(
+        request: DecompilerRequest,
+        inputs: List<File>,
+        output: SourceOutput,
+        position: ExportPosition?,
+    ): ExportPosition {
         val temp = Files.createTempDirectory(request.workDirectory.toPath(), "jadx-").toAbsolutePath()
-        val args = JadxArgs().apply {
-            setInputFiles((listOf(request.input) + request.splitApks).map(File::getAbsoluteFile))
+        return JadxDecompiler(sessionArgs(request, inputs, temp)).use { jadx ->
+            jadx.load()
+            val classes = jadx.classes
+            val classNames = position?.classNames ?: classes.map { it.rawName }
+            if (position == null) {
+                request.onClassProgress?.invoke(0, classes.size)
+            } else {
+                check(classNames.size == classes.size && classNames.indices.all { classNames[it] == classes[it].rawName }) {
+                    "JADX classes changed between export sessions"
+                }
+            }
+
+            val runtime = Runtime.getRuntime()
+            val heapThreshold = runtime.maxMemory() / 100 * REOPEN_HEAP_PERCENT
+            val firstClass = position?.nextClass ?: 0
+            var previousSampleHigh = false
+            for (index in firstClass until classes.size) {
+                val javaClass = classes[index]
+                output.write(javaClass.`package`, javaClass.name, javaClass.code)
+                val nextClass = index + 1
+                request.onClassProgress?.invoke(nextClass, classes.size)
+                if (nextClass < classes.size && (nextClass - firstClass) % HEAP_SAMPLE_CLASSES == 0) {
+                    val high = runtime.totalMemory() - runtime.freeMemory() >= heapThreshold
+                    // A fresh session drops the retained graphs that JADX built for earlier classes.
+                    if (high && previousSampleHigh) return@use ExportPosition(classNames, nextClass)
+                    previousSampleHigh = high
+                }
+            }
+            ExportPosition(classNames, classes.size)
+        }
+    }
+
+    private fun sessionArgs(request: DecompilerRequest, inputs: List<File>, temp: Path): JadxArgs =
+        JadxArgs().apply {
+            setInputFiles(inputs)
             setRootDir(temp.toFile())
             outDirSrc = request.sourceDirectory
             threadsCount = 1
@@ -49,23 +102,13 @@ object JadxEngine : DecompilerEngine {
             // Finally extraction uses Collection.toArray(IntFunction), added in API 33.
             if (Build.VERSION.SDK_INT < 33) isExtractFinally = false
             codeCache = NoOpCodeCache.INSTANCE
+            // One-pass export uses the live usage graph without retaining a copy for class reloads.
+            usageInfoCache = EmptyUsageInfoCache()
             setCodeWriterProvider { SimpleCodeWriter(it) }
             filesGetter = WorkFiles(temp)
             security = AndroidXmlSecurity(security)
             pluginLoader = DirectInputLoader(request.format)
         }
-
-        JadxDecompiler(args).use { jadx ->
-            jadx.load()
-            val classes = jadx.classes
-            request.onClassProgress?.invoke(0, classes.size)
-            classes.forEachIndexed { index, javaClass ->
-                output.write(javaClass.`package`, javaClass.name, javaClass.code)
-                request.onClassProgress?.invoke(index + 1, classes.size)
-            }
-        }
-        output.finish()
-    }
 
     private class WorkFiles(private val temp: Path) : IJadxFilesGetter {
         override fun getConfigDir(): Path = temp.resolve("config")
