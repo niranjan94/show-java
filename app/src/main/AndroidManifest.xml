@@ -55,6 +55,10 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:process=":decompile" />
+        <service
+            android:name=".hybrid.hermes.HermesWorkerService"
+            android:exported="false"
+            android:isolatedProcess="true" />
     </application>
 
 </manifest>

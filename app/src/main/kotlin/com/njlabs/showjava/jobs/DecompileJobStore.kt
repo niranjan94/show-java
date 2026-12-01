@@ -30,6 +30,7 @@ import com.njlabs.showjava.storage.requireStorageSpace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -55,6 +56,8 @@ import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.ceil
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import com.njlabs.showjava.decompiler.InputFormat as EngineInputFormat
 
 internal enum class JobEngine(@StringRes val label: Int, val adapter: DecompilerEngine) {
@@ -208,6 +211,10 @@ internal class DecompileJobStore(private val root: File, private val elapsedReal
         }
     }
 
+    fun <T> tryWhileIdle(operation: () -> T): T? = tryWithPreparation {
+        if (access { recover(read()).job?.phase?.isActive == true }) null else operation()
+    }
+
     private fun acquireResultLease(id: UUID): () -> Unit {
         val path = leasePath(id)
         val lease = resultLeases.getOrPut(path) {
@@ -254,19 +261,21 @@ internal class DecompileJobStore(private val root: File, private val elapsedReal
         require(engine != null || !deobfuscationEnabled)
         require(mapping == null || engine == JobEngine.JADX)
         val context = currentCoroutineContext()
-        tryWithPreparation {
+        val started = TimeSource.Monotonic.markNow()
+        fun prepare(): UUID? {
+            context.ensureActive()
             val available = access {
                 val previous = recover(read())
                 if (previous.job?.phase?.isActive == true) return@access false
                 removeOrphans(previous)
                 true
             }
-            if (!available) return@tryWithPreparation null
+            if (!available) return null
 
             val pending = preparingInput
             pending.deleteRecursively()
             Files.createDirectory(pending.toPath())
-            try {
+            return try {
                 retainInput(input, pending.resolve(retainedInputName(input.format, input.apkCount)), context)
                 if (mapping != null) {
                     val work = Files.createDirectory(pending.resolve("work").toPath()).toFile()
@@ -307,6 +316,13 @@ internal class DecompileJobStore(private val root: File, private val elapsedReal
                 pending.deleteRecursively()
             }
         }
+        var result = tryWithPreparation { Result.success(prepare()) }
+        while (result == null && started.elapsedNow() < 30.seconds) {
+            delay(100)
+            result = tryWithPreparation { Result.success(prepare()) }
+        }
+        val queued = result ?: throw IOException("Could not acquire the APK operation lock")
+        queued.getOrThrow()
     }
 
     private fun <T> tryWithPreparation(operation: () -> T): T? {

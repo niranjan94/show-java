@@ -261,18 +261,7 @@ internal fun ResultBrowser(
                     )
                 }
                 if (file != null && onWrapLinesChange != null && document?.binary != true) {
-                    IconToggleButton(readerPreferences.wrapLines, onCheckedChange = onWrapLinesChange) {
-                        Box(
-                            Modifier.size(40.dp).background(
-                                if (readerPreferences.wrapLines) colors.secondaryContainer else Color.Transparent, CircleShape,
-                            ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AppIcon(AppGlyph.WRAP, Modifier.size(21.dp),
-                                contentDescription = stringResource(R.string.reader_wrap_lines),
-                                tint = if (readerPreferences.wrapLines) colors.onSecondaryContainer else colors.onSurfaceVariant)
-                        }
-                    }
+                    SourceWrapToggle(readerPreferences.wrapLines, onWrapLinesChange)
                 }
                 toolbarAction(expanded)
                 if (file != null) {
@@ -378,13 +367,34 @@ private fun ReaderDirectoryPath(directory: String, onBack: (() -> Unit)?, expand
 }
 
 @Composable
-private fun SourceActions(
+internal fun SourceWrapToggle(wrapped: Boolean, onWrapLinesChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    IconToggleButton(wrapped, onCheckedChange = onWrapLinesChange) {
+        Box(
+            Modifier.size(40.dp).background(
+                if (wrapped) colors.secondaryContainer else Color.Transparent, CircleShape,
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIcon(
+                AppGlyph.WRAP, Modifier.size(21.dp),
+                contentDescription = stringResource(R.string.reader_wrap_lines),
+                tint = if (wrapped) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SourceActions(
     file: String,
     document: SourceDocument?,
     scroll: LazyListState,
     snackbar: SnackbarHostState,
     onViewerSettings: (() -> Unit)?,
     exporting: Boolean,
+    @StringRes copyLabel: Int = R.string.reader_copy_file,
+    @StringRes copiedLabel: Int = R.string.reader_copied,
 ) {
     var menuOpen by rememberSaveable(file) { mutableStateOf(false) }
     var lineDialog by rememberSaveable(file) { mutableStateOf(false) }
@@ -415,7 +425,7 @@ private fun SourceActions(
                 },
             )
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.reader_copy_file)) },
+                text = { Text(stringResource(copyLabel)) },
                 leadingIcon = { AppIcon(AppGlyph.FILE) },
                 enabled = document?.canCopy == true && !copying,
                 onClick = {
@@ -435,7 +445,7 @@ private fun SourceActions(
                                     if (clipboard == null) R.string.reader_copy_failed
                                     else {
                                         clipboard.setPrimaryClip(ClipData.newPlainText(sourceLabel(file), text))
-                                        if (Build.VERSION.SDK_INT < 33) R.string.reader_copied else null
+                                        if (Build.VERSION.SDK_INT < 33) copiedLabel else null
                                     }
                                 }
                             } catch (_: IOException) {

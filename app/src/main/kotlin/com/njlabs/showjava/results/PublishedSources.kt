@@ -244,14 +244,18 @@ private class FolderCounts(private val checkActive: () -> Unit) {
 }
 
 internal fun SeekableByteChannel.readTextPage(page: Long, size: Long = size()): SourcePage {
+    return readSourceTextPage(page, size, ::readBytes)
+}
+
+internal fun readSourceTextPage(page: Long, size: Long, read: (Long, Int) -> ByteArray): SourcePage {
     val totalPages = (size - 1).coerceAtLeast(0) / SOURCE_PAGE_BYTES + 1
     if (page !in 0 until totalPages) {
         throw IOException("Source page is out of range")
     }
     val offset = page * SOURCE_PAGE_BYTES
-    val start = pageBoundary(offset, size)
-    val end = pageBoundary(offset + minOf(size - offset, SOURCE_PAGE_BYTES.toLong()), size)
-    val text = readBytes(start, (end - start).toInt()).toString(Charsets.UTF_8)
+    val start = pageBoundary(offset, size, read)
+    val end = pageBoundary(offset + minOf(size - offset, SOURCE_PAGE_BYTES.toLong()), size, read)
+    val text = read(start, (end - start).toInt()).toString(Charsets.UTF_8)
     val hasNext = end < size
     val visibleText = if (hasNext) text.removeSuffix("\n").removeSuffix("\r") else text
     val lines = visibleText.lines()
@@ -261,9 +265,9 @@ internal fun SeekableByteChannel.readTextPage(page: Long, size: Long = size()): 
 
 internal fun pageCount(entries: Int): Int = (entries - 1).coerceAtLeast(0) / DIRECTORY_PAGE_SIZE + 1
 
-private fun SeekableByteChannel.pageBoundary(offset: Long, size: Long): Long {
+private fun pageBoundary(offset: Long, size: Long, read: (Long, Int) -> ByteArray): Long {
     if (offset == 0L || offset == size) return offset
-    val nearby = readBytes(offset - 1, minOf(size - offset + 1, LINE_BREAK_LOOKAHEAD.toLong()).toInt())
+    val nearby = read(offset - 1, minOf(size - offset + 1, LINE_BREAK_LOOKAHEAD.toLong()).toInt())
     // Neighboring pages must agree on the boundary, including across a UTF-8 character or CRLF.
     val newline = nearby.indexOf('\n'.code.toByte())
     if (newline >= 0 && offset + newline < size) return offset + newline

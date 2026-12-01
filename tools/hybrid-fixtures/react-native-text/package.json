@@ -1,0 +1,8 @@
+{
+  "name": "showjava-react-native-fixture-template",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "@react-native-community/template": "0.83.10"
+  }
+}

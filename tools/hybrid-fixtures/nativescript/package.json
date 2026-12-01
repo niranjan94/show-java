@@ -1,0 +1,14 @@
+{
+  "name": "showjava-nativescript-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "main": "app/app.js",
+  "dependencies": {
+    "@nativescript/core": "9.1.4"
+  },
+  "devDependencies": {
+    "@nativescript/android": "9.1.0",
+    "@nativescript/webpack": "5.0.42",
+    "nativescript": "9.1.2"
+  }
+}

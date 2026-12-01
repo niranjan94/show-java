@@ -46,6 +46,10 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.njlabs.showjava.hybrid.HybridBrowserViewModel
+import com.njlabs.showjava.hybrid.HybridExportRecovery
+import com.njlabs.showjava.hybrid.HybridScreen
+import com.njlabs.showjava.hybrid.hermes.HermesWorkerClient
 import com.njlabs.showjava.inspection.InspectionComparisonCandidate
 import com.njlabs.showjava.inspection.InspectionEvidence
 import com.njlabs.showjava.inspection.InspectionOrigin
@@ -180,6 +184,9 @@ private data class OpenedResult(val id: String, val startExport: Boolean = false
 @Serializable
 private data class OpenedInspection(val id: String) : NavKey
 
+@Serializable
+private data class OpenedHybrid(val snapshot: String) : NavKey
+
 @Composable
 private fun ShowJavaScreen(
     viewModel: InputViewModel,
@@ -214,6 +221,7 @@ private fun ShowJavaScreen(
                     onViewSources = { push(Home, OpenedResult(it.toString())) },
                     onExportResult = { push(Home, OpenedResult(it.toString(), startExport = true)) },
                     onViewInspection = { push(Home, OpenedInspection(it.toString())) },
+                    onBrowseHybrid = { push(Home, OpenedHybrid(it.toString())) },
                     onHistory = { push(Home, ModernHistory) },
                     onLegacyHistory = { push(Home, LegacyHistory) },
                     onSettings = { push(Home, Settings) },
@@ -270,6 +278,27 @@ private fun ShowJavaScreen(
                     onBack = { pop(route) }, startExport = route.startExport,
                     initialSource = route.source,
                     onViewerSettings = { push(route, ViewerSettings) },
+                )
+            }
+            entry<OpenedHybrid> { route ->
+                val id = UUID.fromString(route.snapshot)
+                val browser = viewModel { viewModel.hybridBrowser(id) }
+                val input by viewModel.state.collectAsStateWithLifecycle()
+                val jobs by viewModel.jobs.collectAsStateWithLifecycle()
+                val workerBusy = jobs.preparing || jobs.snapshot.job?.phase?.isActive == true
+                val canStart = input.input?.id == id && !input.busy && jobs.available && !jobs.busy && !workerBusy
+                HybridScreen(
+                    browser, preferences.reader, preferencesViewModel::setWrapLines,
+                    onViewerSettings = { push(route, ViewerSettings) },
+                    onBack = { pop(route) },
+                    javaResultExists = jobs.snapshot.results.any { it.inputId == id },
+                    onDecompile = if (canStart) {
+                        {
+                            viewModel.startDecompilation(preferencesViewModel, expectedInputId = id)
+                            pop(route)
+                        }
+                    } else null,
+                    workerBusy = workerBusy,
                 )
             }
             entry<OpenedInspection> { route ->
@@ -423,6 +452,8 @@ private class InspectionResultViewModel(id: UUID, acquire: (UUID) -> OpenInspect
 
 internal class InputViewModel(application: Application) : AndroidViewModel(application) {
     private val store = StagedInputStore({ application.noBackupFilesDir.resolve("staged-input") })
+    private val hybridExportRecovery = HybridExportRecovery(application.noBackupFilesDir, application.contentResolver)
+    private val hermesWorker = HermesWorkerClient(application)
     private val jobDirectory by lazy { application.noBackupFilesDir.resolve(DecompileService.JOBS_DIRECTORY) }
     private val jobStore by lazy { DecompileJobStore(jobDirectory) }
     private val jobReads = Mutex()
@@ -437,9 +468,24 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
     private var mappingJob: Job? = null
     private var pendingImport: (suspend () -> StagedInput)? = null
 
+    init {
+        viewModelScope.launch(Dispatchers.IO) { hermesWorker.sweepScratch() }
+        viewModelScope.launch {
+            if (!hybridExportRecovery.recover()) {
+                restoreJob.join()
+                mutableState.update { current ->
+                    if (current.message == null) current.copy(message = R.string.hybrid_export_recovery_failed) else current
+                }
+            }
+        }
+    }
+
     fun acquireResult(id: UUID): OpenResult? = jobStore.openResult(id)
 
     fun acquireInspection(id: UUID): OpenInspection? = jobStore.openInspection(id)
+
+    fun hybridBrowser(id: UUID): HybridBrowserViewModel =
+        HybridBrowserViewModel(id, store, jobStore, hybridExportRecovery, hermesWorker, state)
 
     suspend fun loadInspection(id: UUID): InspectionReport? = withContext(Dispatchers.IO) {
         try {
@@ -589,9 +635,11 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         preferences: PreferencesViewModel,
         selectedEngine: JobEngine? = null,
         deobfuscationEnabled: Boolean? = null,
+        expectedInputId: UUID? = null,
     ) {
         val current = state.value
         val input = current.input ?: return
+        if (expectedInputId != null && input.id != expectedInputId) return
         if (current.busy || copyJob?.isActive == true || jobs.value.snapshot.job?.phase?.isActive == true) return
         updateJob(preparing = true) {
             val settings = preferences.readPreferences()

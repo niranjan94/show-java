@@ -2,6 +2,7 @@ package com.njlabs.showjava.storage
 
 import com.njlabs.showjava.decompiler.DEOBFUSCATION_MAPPING_LIMIT_BYTES
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -115,6 +116,29 @@ internal class StagedInputStore(
 
     fun discardMapping(mapping: StagedMapping) = deleteIfPossible(mapping.file)
 
+    suspend fun <T> withInput(id: UUID, action: suspend (StagedInput) -> T): T? = withContext(Dispatchers.IO) {
+        val input = lock.withLock {
+            val staged = readSelection(directory())?.takeIf { it.id == id } ?: return@withContext null
+            leases[staged.file] = leases.getOrDefault(staged.file, 0) + 1
+            staged
+        }
+        try {
+            action(input)
+        } finally {
+            withContext(NonCancellable) {
+                lock.withLock {
+                    val readers = checkNotNull(leases[input.file])
+                    if (readers > 1) {
+                        leases[input.file] = readers - 1
+                    } else {
+                        leases.remove(input.file)
+                        if (retired.remove(input.file)) deleteIfPossible(input.file)
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun stage(document: () -> InputDocument): StagedInput = access { root ->
         val source = document()
         val name = safeDisplayName(source.displayName)
@@ -213,7 +237,8 @@ internal class StagedInputStore(
         } finally {
             deleteIfPossible(pending)
             deleteIfPossible(pendingSelection)
-            deleteIfPossible(if (published) previous?.file else target)
+            val obsolete = if (published) previous?.file else target
+            if (obsolete != null && obsolete in leases) retired.add(obsolete) else deleteIfPossible(obsolete)
         }
     }
 
@@ -347,7 +372,8 @@ internal class StagedInputStore(
                 if (name != keep?.name &&
                     (name == PENDING_PAYLOAD || name == PENDING_SELECTION || ownedPayload.matches(name))
                 ) {
-                    deletePayload(path)
+                    val file = path.toFile()
+                    if (file in leases) retired.add(file) else deletePayload(path)
                 }
             }
         }
@@ -382,6 +408,8 @@ internal class StagedInputStore(
         private const val INSTALLED_METADATA = 1
         private const val MAX_NAME_LENGTH = 200
         private val lock = Mutex()
+        private val leases = mutableMapOf<File, Int>()
+        private val retired = mutableSetOf<File>()
         private val ownedPayload = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.(apks?|jar|dex|odex)")
     }
 }

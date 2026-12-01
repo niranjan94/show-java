@@ -46,6 +46,16 @@ Open **Findings** to filter **Review**, **Info**, and **Not checked**. Tap a fin
 
 Open **Report options → Export JSON** to save a versioned report with masked evidence. Use **Compare reports** in the same menu when History contains another report for the package.
 
+## Browse hybrid code
+
+Stage an APK file or an installed app, then tap **Without decompiling → Browse hybrid code**. The browser reads the staged APK parts and lists packaged JavaScript, web assets, source maps, and Hermes bytecode. A name-based hint can appear before scanning. The browser shows the APK part and file path that support each framework label. Open the coverage row for skipped entries and incomplete parts.
+
+Open a text file to use the source viewer. **Previous** and **Next** move between byte segments in a large preview. **Format JavaScript** is optional. Use **Browse sources from map** to see the original names and the text embedded for each source. You can choose one packaged map to associate with the open bundle. Files labelled **No text in map** have no embedded source text.
+
+Open an execution-form Hermes v96 or v98 bundle and tap **Browse functions**. Select a function to read its disassembly or save it with **Export disassembly as ZIP**. The original bundle is available through **Export raw file**.
+
+Long-press a file to select it, then tap **Export raw files**. The ZIP preserves the selected bytes in folders by APK part and records the original paths and scan coverage in a manifest. To keep browsable files after replacing the staged APK, export a ZIP through Android's save picker. [Coverage and limits](docs/HYBRID_CODE.md)
+
 ## Installed apps picker
 
 Open **Choose an installed app** from the workspace, the **Change** menu, or **Choose another input**. Search by app name or package name, clear the search with the **X** inside the search field, or turn on **Show system apps** to include visible system apps. The list covers launchable apps Android makes visible in your current profile. Tap a row to import that app and return to the workspace, or close the sheet to keep the current selection.
