@@ -33,7 +33,7 @@ private val lineNumbersKey = booleanPreferencesKey("lineNumbers")
 private val syntaxHighlightingKey = booleanPreferencesKey("syntaxHighlighting")
 private val defaultJarEngineKey = stringPreferencesKey("defaultJarEngine")
 private val showWorkerMemoryKey = booleanPreferencesKey("showWorkerMemory")
-private const val DEFAULT_CODE_TEXT_SIZE = 14
+private const val DEFAULT_CODE_TEXT_SIZE = 12
 private val Context.showJavaPreferences by preferencesDataStore(
     name = "show_java_preferences",
     produceMigrations = { context ->
@@ -47,7 +47,7 @@ internal enum class AppTheme(val label: Int) {
     DARK(R.string.theme_dark),
 }
 
-internal val codeTextSizes = listOf(12, 14, 16, 18, 20)
+internal val codeTextSizes = listOf(8, 10, 12, 14, 16)
 
 internal data class ReaderPreferences(
     val textSize: Int = DEFAULT_CODE_TEXT_SIZE,
@@ -87,7 +87,10 @@ internal class PreferencesViewModel(application: Application) : AndroidViewModel
                 theme = theme,
                 showSystemApps = values[showSystemAppsKey] == true,
                 reader = ReaderPreferences(
-                    textSize = (values[codeTextSizeKey] as? Int)?.takeIf { it in codeTextSizes } ?: DEFAULT_CODE_TEXT_SIZE,
+                    textSize = (values[codeTextSizeKey] as? Int)
+                        ?.coerceAtMost(codeTextSizes.last())
+                        ?.takeIf { it in codeTextSizes }
+                        ?: DEFAULT_CODE_TEXT_SIZE,
                     wrapLines = values[wrapLinesKey] != false,
                     lineNumbers = values[lineNumbersKey] != false,
                     syntaxHighlighting = values[syntaxHighlightingKey] != false,

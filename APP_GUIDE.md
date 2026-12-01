@@ -74,7 +74,7 @@ Open **App options → Settings**. On a wide screen the sections appear beside t
 | Section | Actions |
 | --- | --- |
 | **Appearance** | Select **System**, **Light**, or **Dark**. New installations follow the system setting. |
-| **Source viewer** | Choose 12, 14, 16, 18, or 20 sp for code text. Toggle wrapping, line numbers, and Java syntax highlighting. The built-in example previews your changes. |
+| **Source viewer** | Choose 8, 10, 12, 14, or 16 sp for code text. The default is 12 sp. Toggle wrapping, line numbers, and Java syntax highlighting. The built-in example previews your changes. |
 | **Decompilation** | Set the default JAR engine, see which engine handles APK and DEX files, open Android's **Job notifications** settings, and toggle **Show worker memory** for newly started jobs. |
 | **Apps & storage** | Toggle **Show system apps**, open **Manage saved results**, or open **Legacy history**. |
 | **About** | Read the **Privacy policy** and **Open-source licences** offline. Open **Report a problem** to visit the project's GitHub issues. |

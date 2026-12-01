@@ -3,13 +3,52 @@ package com.njlabs.showjava.storage
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Build
+import android.util.LruCache
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.Collator
+import kotlin.math.roundToInt
 
 internal data class InstalledApp(val packageName: String, val label: String, val isSystem: Boolean)
+
+private val appIconDispatcher = Dispatchers.IO.limitedParallelism(4)
+private const val APP_ICON_CACHE_BYTES = 4 * 1024 * 1024
+
+internal class InstalledAppIcons(private val packages: PackageManager, private val sizePx: Int) {
+    private val cache = object : LruCache<String, Bitmap>(APP_ICON_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    fun cached(packageName: String): Bitmap? = cache.get(packageName)
+
+    suspend fun load(packageName: String): Bitmap? = withContext(appIconDispatcher) {
+        cached(packageName)?.let { return@withContext it }
+        val bitmap = try {
+            val icon = packages.getApplicationIcon(packageName)
+            val width = icon.intrinsicWidth.takeIf { it > 0 } ?: sizePx
+            val height = icon.intrinsicHeight.takeIf { it > 0 } ?: sizePx
+            val scale = sizePx.toFloat() / maxOf(width, height)
+            icon.toBitmap(
+                width = (width * scale).roundToInt().coerceIn(1, sizePx),
+                height = (height * scale).roundToInt().coerceIn(1, sizePx),
+                config = Bitmap.Config.ARGB_8888,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: PackageManager.NameNotFoundException) {
+            return@withContext null
+        } catch (_: RuntimeException) {
+            return@withContext null
+        }
+        cache.put(packageName, bitmap)
+        bitmap
+    }
+}
 
 @Suppress("DEPRECATION")
 internal suspend fun PackageManager.launchableApps(): List<InstalledApp> = withContext(Dispatchers.IO) {
