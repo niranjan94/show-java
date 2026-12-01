@@ -1,0 +1,9 @@
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">fixture.example</domain>
+        <domain-config>
+            <domain>sub.fixture.example</domain>
+        </domain-config>
+    </domain-config>
+</network-security-config>

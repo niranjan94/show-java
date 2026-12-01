@@ -111,6 +111,7 @@ internal fun ResultScreen(
     onWrapLinesChange: ((Boolean) -> Unit)? = null,
     startExport: Boolean = false,
     onViewerSettings: (() -> Unit)? = null,
+    initialSource: String? = null,
 ) {
     val context = LocalContext.current
     val application = context.applicationContext
@@ -134,6 +135,7 @@ internal fun ResultScreen(
             subtitle = subtitle,
             expandedSubtitle = expandedSubtitle,
             onViewerSettings = onViewerSettings,
+            initialSource = initialSource,
             exporting = export.active,
             exportMessage = export.message,
             toolbarAction = { expanded -> ExportButton(export, expanded) },
@@ -155,16 +157,17 @@ internal fun ResultBrowser(
     expandedSubtitle: String? = subtitle,
     exporting: Boolean = false,
     @StringRes exportMessage: Int? = null,
+    initialSource: String? = null,
     toolbarAction: @Composable (Boolean) -> Unit = {},
     exportProgress: @Composable () -> Unit = {},
     exportPanel: @Composable () -> Unit = {},
 ) {
-    var directory by rememberSaveable { mutableStateOf("") }
+    var directory by rememberSaveable { mutableStateOf(initialSource?.substringBeforeLast('/', "").orEmpty()) }
     var directoryAnchor by rememberSaveable { mutableStateOf<String?>(null) }
     var previousDirectoryPage by rememberSaveable { mutableStateOf(false) }
     var directoryPage by rememberSaveable { mutableIntStateOf(1) }
     var totalDirectoryPages by rememberSaveable { mutableStateOf<Int?>(null) }
-    var openFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var openFile by rememberSaveable { mutableStateOf(initialSource?.substringAfterLast('/')) }
     var reloadSource by remember { mutableIntStateOf(0) }
     fun changeDirectory(path: String) {
         directory = path
@@ -175,6 +178,7 @@ internal fun ResultBrowser(
     }
     val goBack: () -> Unit = {
         when {
+            openFile != null && initialSource != null -> onBack()
             openFile != null -> openFile = null
             directory.isNotEmpty() -> changeDirectory(directory.substringBeforeLast('/', ""))
             else -> onBack()

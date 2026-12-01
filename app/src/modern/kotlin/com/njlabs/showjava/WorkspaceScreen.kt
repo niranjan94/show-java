@@ -78,11 +78,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.njlabs.showjava.jobs.DecompileJob
 import com.njlabs.showjava.jobs.DecompileResult
+import com.njlabs.showjava.jobs.InspectionResult
+import com.njlabs.showjava.inspection.redactInspectionText
 import com.njlabs.showjava.jobs.JobEngine
 import com.njlabs.showjava.jobs.JobFailure
 import com.njlabs.showjava.jobs.JobNotificationAction
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobStage
+import com.njlabs.showjava.jobs.PublishedArtifact
 import com.njlabs.showjava.preferences.PreferencesViewModel
 import com.njlabs.showjava.storage.InputFormat
 import com.njlabs.showjava.storage.InstalledAppPicker
@@ -108,6 +111,7 @@ internal fun WorkspaceScreen(
     scroll: ScrollState,
     onViewSources: (UUID) -> Unit,
     onExportResult: (UUID) -> Unit,
+    onViewInspection: (UUID) -> Unit,
     onHistory: () -> Unit,
     onLegacyHistory: () -> Unit,
     onSettings: () -> Unit,
@@ -125,13 +129,15 @@ internal fun WorkspaceScreen(
     val recent = jobs.snapshot.result
     val engines = input?.let { staged -> JobEngine.entries.filter { it.supports(staged.format) } }.orEmpty()
     val active = jobs.preparing || job?.phase?.isActive == true
+    val activeInspection = if (jobs.preparing) jobs.preparingInspection else job?.isInspection == true
     val canImport = !state.busy && !jobs.preparing
     val canStart = canImport && jobs.available && !jobs.busy && !active
     val jobUsesInput = job != null && input != null && (job.inputId?.let { it == input.id } ?: (job.inputName == input.displayName))
     val completed = recent?.takeIf {
         job?.phase == JobPhase.SUCCEEDED && it.id == job.id && jobUsesInput && it.id.toString() != reviewedResult
     }
-    val stopped = job?.takeIf { !active && it.phase != JobPhase.SUCCEEDED }
+    val stoppedInspection = job?.takeIf { it.isInspection && !active && it.phase != JobPhase.SUCCEEDED }
+    val stopped = job?.takeIf { !it.isInspection && !active && it.phase != JobPhase.SUCCEEDED }
     val retryJob = stopped?.takeIf { jobUsesInput && it.phase != JobPhase.CANCELLED }
     val engine = state.engine(retryJob?.engine ?: preferences.defaultJarEngine)
     val start = { viewModel.startDecompilation(preferencesViewModel, engine) }
@@ -176,8 +182,12 @@ internal fun WorkspaceScreen(
                 active -> {
                     val activeJob = job?.takeUnless { jobs.preparing }
                     val activeInput = input?.takeIf { jobs.preparing || jobUsesInput }
-                    RunningPanel(activeJob, activeInput, engine, jobs.preparing)
-                    JobSteps(activeJob, jobs.preparing)
+                    if (activeInspection) {
+                        InspectionRunningPanel(activeJob, activeInput, jobs.preparing)
+                    } else {
+                        RunningPanel(activeJob, activeInput, engine, jobs.preparing)
+                        JobSteps(activeJob, jobs.preparing)
+                    }
                     if (preferences.showWorkerMemory && activeJob?.phase == JobPhase.RUNNING) {
                         jobs.workerMemory?.let { sample ->
                             val context = LocalContext.current
@@ -194,7 +204,7 @@ internal fun WorkspaceScreen(
                     WorkspacePanel {
                         SummaryRow(
                             AppGlyph.HISTORY, stringResource(R.string.workspace_view_history),
-                            pluralStringResource(R.plurals.workspace_saved_results, jobs.snapshot.results.size, jobs.snapshot.results.size),
+                            pluralStringResource(R.plurals.workspace_saved_results, jobs.snapshot.artifacts.size, jobs.snapshot.artifacts.size),
                             onClick = onHistory, trailingIcon = AppGlyph.RIGHT,
                         )
                     }
@@ -228,10 +238,19 @@ internal fun WorkspaceScreen(
                     WorkspacePanel {
                         EngineSummary(input, engine, engines.size > 1 && canStart) { chooseEngine = true }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        RecentSummary(recent, onViewSources, onHistory, showHistoryLink = retryJob == null)
+                        RecentSummary(
+                            jobs.snapshot.artifacts.firstOrNull(), onViewSources, onViewInspection,
+                            onHistory, showHistoryLink = retryJob == null,
+                        )
                     }
                     if (stopped != null && stopped.phase != JobPhase.CANCELLED) JobRecoveryTips()
                 }
+            }
+            if (!active && input?.format == InputFormat.APK) {
+                stoppedInspection?.takeIf { jobUsesInput }?.let {
+                    WorkspaceNotice(stringResource(inspectionOutcome(it)), error = it.phase != JobPhase.CANCELLED)
+                }
+                InspectionActions(canStart) { expandedDex -> viewModel.startInspection(preferencesViewModel, expandedDex) }
             }
             state.message?.let { message ->
                 val label = if (message == R.string.input_too_large) {
@@ -257,7 +276,7 @@ internal fun WorkspaceScreen(
                 active -> {
                     if (!jobs.preparing && job?.phase != JobPhase.CANCELLING) {
                         JobNotificationAction()
-                        WorkspaceOutlinedButton(stringResource(R.string.workspace_job_cancel), null, viewModel::cancelDecompilation, enabled = !jobs.busy)
+                        WorkspaceOutlinedButton(stringResource(R.string.workspace_job_cancel), null, viewModel::cancelJob, enabled = !jobs.busy)
                     }
                 }
                 completed != null -> {
@@ -278,7 +297,10 @@ internal fun WorkspaceScreen(
                     ) {
                         AppIcon(AppGlyph.PLAY, Modifier.size(22.dp))
                         Spacer(Modifier.size(12.dp))
-                        Text(stringResource(R.string.workspace_title), style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
+                        Text(
+                            stringResource(if (input?.format == InputFormat.APK) R.string.inspection_decompile_to_java else R.string.workspace_title),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                        )
                     }
                 }
             }
@@ -505,17 +527,39 @@ private fun EngineSummary(input: StagedInput?, engine: JobEngine?, canChange: Bo
 }
 
 @Composable
-private fun RecentSummary(recent: DecompileResult?, onViewSources: (UUID) -> Unit, onHistory: () -> Unit, showHistoryLink: Boolean) {
-    val summary = if (recent == null) {
-        stringResource(R.string.workspace_no_results)
-    } else {
-        val count = pluralStringResource(R.plurals.job_source_count, recent.fileCount, recent.fileCount)
-        stringResource(R.string.workspace_job_input, recent.inputName, count)
+private fun RecentSummary(
+    recent: PublishedArtifact?,
+    onViewSources: (UUID) -> Unit,
+    onViewInspection: (UUID) -> Unit,
+    onHistory: () -> Unit,
+    showHistoryLink: Boolean,
+) {
+    val summary = when (recent) {
+        null -> stringResource(R.string.workspace_no_results)
+        is DecompileResult -> {
+            val count = pluralStringResource(R.plurals.job_source_count, recent.fileCount, recent.fileCount)
+            stringResource(R.string.workspace_job_input, recent.inputName, count)
+        }
+        is InspectionResult -> {
+            val count = pluralStringResource(R.plurals.inspection_history_review_count, recent.reviewCount, recent.reviewCount)
+            stringResource(R.string.workspace_job_input, recent.inputName, count)
+        }
+    }
+    val label = when (recent) {
+        null -> R.string.workspace_view_history
+        is DecompileResult -> R.string.workspace_open_result
+        is InspectionResult -> null
+    }
+    val open = when (recent) {
+        null -> onHistory
+        is DecompileResult -> ({ onViewSources(recent.id) })
+        is InspectionResult -> ({ onViewInspection(recent.id) })
     }
     SummaryRow(
-        AppGlyph.CLOCK, stringResource(R.string.workspace_recent_result), summary,
-        trailingLabel = stringResource(if (recent == null) R.string.workspace_view_history else R.string.workspace_open_result),
-        onClick = if (recent == null) onHistory else ({ onViewSources(recent.id) }), minHeight = 72,
+        AppGlyph.CLOCK, stringResource(if (recent is InspectionResult) R.string.inspection_open_report else R.string.workspace_recent_result), summary,
+        trailingLabel = label?.let { stringResource(it) },
+        trailingIcon = AppGlyph.RIGHT.takeIf { recent is InspectionResult },
+        onClick = open, minHeight = 72,
     )
     if (recent != null && showHistoryLink) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -606,6 +650,94 @@ private fun EnginePicker(engines: List<JobEngine>, selected: JobEngine, onSelect
                 Text(stringResource(R.string.workspace_done))
             }
         }
+    }
+}
+
+@Composable
+private fun InspectionActions(enabled: Boolean, start: (Boolean) -> Unit) {
+    WorkspacePanel {
+        Text(
+            stringResource(R.string.inspection_without_decompiling),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SummaryRow(
+            AppGlyph.SHIELD, stringResource(R.string.inspection_action), stringResource(R.string.inspection_action_detail),
+            trailingIcon = AppGlyph.RIGHT.takeIf { enabled }, onClick = { start(false) }.takeIf { enabled },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SummaryRow(
+            AppGlyph.CODE, stringResource(R.string.inspection_bytecode_action), stringResource(R.string.inspection_bytecode_detail),
+            trailingIcon = AppGlyph.RIGHT.takeIf { enabled }, onClick = { start(true) }.takeIf { enabled },
+        )
+    }
+}
+
+@Composable
+private fun InspectionRunningPanel(job: DecompileJob?, input: StagedInput?, preparing: Boolean) {
+    val total = job?.totalClasses ?: job?.apkCount ?: input?.apkCount ?: 1
+    val done = job?.processedClasses ?: 0
+    val stage = when {
+        preparing -> R.string.job_preparing
+        job?.phase == JobPhase.CANCELLING -> R.string.workspace_job_cancelling
+        job?.phase == JobPhase.QUEUED || job?.stage == JobStage.STARTING -> R.string.inspection_starting
+        job?.stage == JobStage.SAVING -> R.string.inspection_publishing
+        else -> R.string.inspection_running
+    }
+    val name = job?.inputName ?: input?.displayName?.let(::redactInspectionText)
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), workspacePanelShape, colors.primaryContainer, colors.onPrimaryContainer) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (name != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InputTile(name, input?.isInstalled == true, input?.packageName ?: name)
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.titleMedium)
+                        Text(pluralStringResource(R.plurals.inspection_running_parts, total, total), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            Text(
+                if (stage == R.string.inspection_running && done < total) {
+                    pluralStringResource(R.plurals.inspection_running_progress, total, done, total)
+                } else stringResource(stage),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+            )
+            if (stage == R.string.inspection_running && done in 1 until total) {
+                LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            Text(
+                stringResource(if (job?.expandedDex == true) R.string.inspection_bytecode_running else R.string.inspection_no_java),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+    if (stage == R.string.inspection_running || stage == R.string.inspection_publishing) {
+        WorkspacePanel {
+            SummaryRow(
+                if (stage == R.string.inspection_publishing) AppGlyph.CHECK else AppGlyph.FILE,
+                stringResource(R.string.inspection_scan_step),
+            )
+            SummaryRow(
+                AppGlyph.EXPORT, stringResource(R.string.inspection_publishing),
+            )
+        }
+    }
+}
+
+private fun inspectionOutcome(job: DecompileJob): Int = when (job.phase) {
+    JobPhase.CANCELLED -> R.string.inspection_cancelled
+    JobPhase.INTERRUPTED -> R.string.inspection_interrupted
+    JobPhase.OUT_OF_MEMORY -> R.string.inspection_memory
+    JobPhase.START_FAILED -> R.string.inspection_start_failed
+    else -> when (job.failure) {
+        JobFailure.SCAN_LIMIT -> R.string.inspection_limit
+        JobFailure.LOW_STORAGE -> R.string.workspace_job_storage_error
+        else -> R.string.inspection_failed
     }
 }
 
@@ -760,7 +892,7 @@ private fun StoppedPanel(
     val stage = job.stage?.let {
         when (it) {
             JobStage.STARTING -> R.string.workspace_job_step_starting
-            JobStage.DECOMPILING -> R.string.workspace_job_step_decompiling
+            JobStage.DECOMPILING, JobStage.INSPECTING -> R.string.workspace_job_step_decompiling
             JobStage.SAVING -> R.string.workspace_job_step_saving
         }
     }
@@ -828,7 +960,8 @@ private fun jobFailureText(job: DecompileJob): Pair<String, String> = when (job.
         val advice = if (job.inputFormat == InputFormat.JAR) R.string.workspace_job_engine_jar_detail else R.string.workspace_job_engine_detail
         stringResource(R.string.workspace_job_failed) to stringResource(advice)
     }
-    null -> stringResource(R.string.workspace_job_failed) to stringResource(R.string.job_failed, job.inputName, stringResource(job.engine.label))
+    JobFailure.INSPECTION, JobFailure.SCAN_LIMIT -> stringResource(inspectionOutcome(job)) to ""
+    null -> stringResource(R.string.workspace_job_failed) to stringResource(R.string.job_failed, job.inputName, stringResource(checkNotNull(job.engine).label))
 }
 
 @Composable

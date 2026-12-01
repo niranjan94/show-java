@@ -1,0 +1,30 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="test.fixture.inspection" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="30" />
+    <uses-permission android:name="android.permission.CAMERA" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <permission android:name="test.fixture.inspection.GUARD" android:protectionLevel="signature" />
+    <application android:allowBackup="false" android:label="Inspection fixture"
+        android:networkSecurityConfig="@xml/network_security" android:permission="test.fixture.inspection.GUARD">
+        <activity android:name=".Launcher" android:exported="true" android:permission="">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="fixture.example" />
+            </intent-filter>
+        </activity>
+        <service android:name=".Unguarded" android:exported="true" android:permission="" />
+        <service android:name=".Inherited" android:exported="true" />
+        <provider android:name=".Provider" android:authorities="test.fixture.inspection.provider"
+            android:exported="true" android:readPermission="test.fixture.inspection.READ"
+            android:writePermission="test.fixture.inspection.WRITE">
+            <grant-uri-permission android:pathPrefix="/share/" />
+        </provider>
+        <meta-data android:name="fixture.api_key" android:value="fixture-secret-test-value" />
+    </application>
+</manifest>

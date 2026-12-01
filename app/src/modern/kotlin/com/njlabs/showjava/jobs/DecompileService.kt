@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -19,6 +21,8 @@ import android.util.Log
 import com.njlabs.showjava.MainActivity
 import com.njlabs.showjava.R
 import com.njlabs.showjava.decompiler.DecompilerRequest
+import com.njlabs.showjava.inspection.inspectApk
+import com.njlabs.showjava.inspection.inspectDex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,7 +75,7 @@ internal class DecompileService : Service() {
         }
 
         try {
-            val notification = notification()
+            val notification = notification(intent.getBooleanExtra(EXTRA_INSPECTION, false))
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             foregroundNotification = notification
         } catch (error: RuntimeException) {
@@ -90,7 +94,12 @@ internal class DecompileService : Service() {
             val activeHotSpot = AtomicReference<HotSpotWorker?>()
             val cancellation = watchCancellation(id, sampleHeap, activeHotSpot)
             try {
-                store.run(id) { job, inputs, sources, work ->
+                if (store.isInspectionJob(id)) {
+                    store.runInspection(id) { input, expanded, checkpoint, progress ->
+                        val report = inspectApk(input, checkpoint, progress, ::permissionType)
+                        if (expanded) inspectDex(input, report, checkpoint) else report
+                    }
+                } else store.run(id) { job, inputs, sources, work ->
                     val format = checkNotNull(job.inputFormat.engineFormat)
                     var nextProgressAt = 0L
                     val request = DecompilerRequest(inputs.first(), format, sources, work, splitApks = inputs.drop(1)) { done, total ->
@@ -104,7 +113,7 @@ internal class DecompileService : Service() {
                             }
                         }
                     }
-                    decompile(job.engine, request, backend, sampleHeap, activeHotSpot)
+                    decompile(checkNotNull(job.engine), request, backend, sampleHeap, activeHotSpot)
                 }
             } catch (_: OutOfMemoryError) {
                 exitAfterHeapExhaustion(id)
@@ -114,6 +123,17 @@ internal class DecompileService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    @Suppress("DEPRECATION")
+    private fun permissionType(name: String): String? = try {
+        when (packageManager.getPermissionInfo(name, 0).protection) {
+            PermissionInfo.PROTECTION_DANGEROUS -> "Runtime"
+            PermissionInfo.PROTECTION_NORMAL, PermissionInfo.PROTECTION_SIGNATURE -> "Install time"
+            else -> null
+        }
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
     }
 
     private fun decompile(
@@ -214,7 +234,7 @@ internal class DecompileService : Service() {
         }
     }
 
-    private fun notification(): Notification {
+    private fun notification(inspection: Boolean): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.job_notification_channel), NotificationManager.IMPORTANCE_LOW),
         )
@@ -226,7 +246,7 @@ internal class DecompileService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.job_notification_working))
+            .setContentText(getString(if (inspection) R.string.inspection_notification_working else R.string.job_notification_working))
             .setContentIntent(openApp)
             .setOngoing(true)
             .setProgress(0, 0, true)
@@ -239,6 +259,7 @@ internal class DecompileService : Service() {
         const val JOBS_DIRECTORY = "decompile-jobs"
         private const val EXTRA_JOB_ID = "job-id"
         private const val EXTRA_SAMPLE_HEAP = "sample-heap"
+        private const val EXTRA_INSPECTION = "inspection"
         private const val EXTRA_BACKEND = "decompile-backend"
         private const val ACTION_REFRESH_NOTIFICATION = "com.njlabs.showjava.action.REFRESH_DECOMPILE_NOTIFICATION"
         private const val NOTIFICATION_ID = 1
@@ -252,11 +273,13 @@ internal class DecompileService : Service() {
             id: UUID,
             sampleHeap: Boolean = false,
             backend: DecompileBackend = DecompileBackend.AUTO,
+            inspection: Boolean = false,
         ) {
             val intent = Intent(context, DecompileService::class.java)
                 .putExtra(EXTRA_JOB_ID, id.toString())
                 .putExtra(EXTRA_SAMPLE_HEAP, sampleHeap)
                 .putExtra(EXTRA_BACKEND, backend.name)
+                .putExtra(EXTRA_INSPECTION, inspection)
             checkNotNull(context.startForegroundService(intent)) { "Decompilation service is unavailable" }
         }
 

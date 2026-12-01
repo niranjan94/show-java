@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inspection_report">Inspection report</string>
+    <string name="inspection_overview">Overview</string>
+    <string name="inspection_findings">Findings</string>
+    <string name="inspection_finding">Finding</string>
+    <string name="inspection_fact">Declaration</string>
+    <string name="inspection_coverage">Scan coverage</string>
+    <string name="inspection_package_and_splits">Package and splits</string>
+    <string name="inspection_permissions_and_entry_points">Permissions and entry points</string>
+    <string name="inspection_configuration_and_network">App configuration and network</string>
+    <string name="inspection_bytecode">Code signals</string>
+    <string name="inspection_report_options">Report options</string>
+    <string name="inspection_review">Review</string>
+    <string name="inspection_info">Info</string>
+    <string name="inspection_not_checked">Not checked</string>
+    <string name="inspection_state_count">%1$s %2$d</string>
+    <string name="inspection_area_review_count">%1$d to review</string>
+    <plurals name="inspection_findings_to_review">
+        <item quantity="one">%d finding to review</item>
+        <item quantity="other">%d findings to review</item>
+    </plurals>
+    <plurals name="inspection_facts_count">
+        <item quantity="one">%d fact</item>
+        <item quantity="other">%d facts</item>
+    </plurals>
+    <plurals name="inspection_unresolved_count">
+        <item quantity="one">%d check unresolved</item>
+        <item quantity="other">%d checks unresolved</item>
+    </plurals>
+    <string name="inspection_coverage_complete">Scan complete</string>
+    <string name="inspection_coverage_incomplete">Coverage incomplete</string>
+    <plurals name="inspection_scanned_known_count">
+        <item quantity="one">%1$d of %2$d part scanned</item>
+        <item quantity="other">%1$d of %2$d parts scanned</item>
+    </plurals>
+    <plurals name="inspection_scanned_unknown_count">
+        <item quantity="one">%d part scanned · total unknown</item>
+        <item quantity="other">%d parts scanned · total unknown</item>
+    </plurals>
+    <string name="inspection_no_coverage_gaps">No coverage gaps recorded.</string>
+    <string name="inspection_coverage_checks">Checks not completed</string>
+    <string name="inspection_review_description">Review · Worth a closer look in context.</string>
+    <string name="inspection_info_description">Info · A fact observed in the APK.</string>
+    <string name="inspection_not_checked_description">Not checked · Show Java couldn’t complete the check.</string>
+    <string name="inspection_no_findings">No findings in this category.</string>
+    <string name="inspection_no_facts">No facts recorded for this area.</string>
+    <string name="inspection_not_available">Unavailable</string>
+    <string name="inspection_package">Package</string>
+    <string name="inspection_version">Version</string>
+    <string name="inspection_min_sdk">Min SDK</string>
+    <string name="inspection_target_sdk">Target SDK</string>
+    <string name="inspection_signing">Signing identity</string>
+    <plurals name="inspection_certificates_count">
+        <item quantity="one">%1$d fingerprint · %2$s</item>
+        <item quantity="other">%1$d fingerprints · %2$s</item>
+    </plurals>
+    <string name="inspection_signing_verified">Verified</string>
+    <string name="inspection_signing_observed">Observed only</string>
+    <string name="inspection_signing_mismatch">Mismatch</string>
+    <plurals name="inspection_signing_same">
+        <item quantity="one">Same signer on %d scanned part</item>
+        <item quantity="other">Same signer on %d scanned parts</item>
+    </plurals>
+    <string name="inspection_copy_fingerprint">Copy fingerprint</string>
+    <string name="inspection_copy_fingerprint_description">Copy fingerprint for %1$s ending in %2$s</string>
+    <string name="inspection_fingerprint">SHA-256</string>
+    <string name="inspection_fingerprint_copied">Fingerprint copied</string>
+    <string name="inspection_parts">APK parts</string>
+    <string name="inspection_part_scanned">Scanned</string>
+    <string name="inspection_part_missing">Missing</string>
+    <string name="inspection_part_unreadable">Unreadable</string>
+    <string name="inspection_part_base">Base APK</string>
+    <string name="inspection_part_split">Split APK</string>
+    <string name="inspection_part_unknown">APK part</string>
+    <string name="inspection_split_name">Logical split name</string>
+    <string name="inspection_dex_files">DEX files</string>
+    <string name="inspection_native_libraries">Native libraries</string>
+    <plurals name="inspection_parts_count">
+        <item quantity="one">%d part</item>
+        <item quantity="other">%d parts</item>
+    </plurals>
+    <plurals name="inspection_dex_files_count">
+        <item quantity="one">%d DEX file</item>
+        <item quantity="other">%d DEX files</item>
+    </plurals>
+    <plurals name="inspection_native_libraries_count">
+        <item quantity="one">%d native library</item>
+        <item quantity="other">%d native libraries</item>
+    </plurals>
+    <string name="inspection_no_inventory">No DEX files or native libraries recorded.</string>
+    <plurals name="inspection_permissions_count">
+        <item quantity="one">%d permission</item>
+        <item quantity="other">%d permissions</item>
+    </plurals>
+    <plurals name="inspection_components_count">
+        <item quantity="one">%d component</item>
+        <item quantity="other">%d components</item>
+    </plurals>
+    <plurals name="inspection_deep_links_count">
+        <item quantity="one">%d deep link</item>
+        <item quantity="other">%d deep links</item>
+    </plurals>
+    <string name="inspection_configuration_summary">Debuggable, backup, and network policy</string>
+    <string name="inspection_section_count">%1$s · %2$d</string>
+    <string name="inspection_permissions">Permissions</string>
+    <string name="inspection_permissions_note">Amber identifies runtime permissions. Tap a permission for its declaring split and SDK limits.</string>
+    <string name="inspection_permission_runtime">Runtime permission</string>
+    <string name="inspection_permission_install_time">Install-time permission</string>
+    <string name="inspection_components">Components</string>
+    <string name="inspection_deep_links">Deep links</string>
+    <string name="inspection_app_link_configured">App Link · verification configured</string>
+    <string name="inspection_app_link_verified">App Link · verified</string>
+    <string name="inspection_app_settings">App configuration</string>
+    <string name="inspection_network">Network policy</string>
+    <string name="inspection_observed">Observed</string>
+    <string name="inspection_guard">Guard</string>
+    <string name="inspection_applies">Applies</string>
+    <string name="inspection_why">Why it matters</string>
+    <string name="inspection_what_to_check">What to check</string>
+    <string name="inspection_source">Source</string>
+    <string name="inspection_origin">%1$s › %2$s</string>
+    <string name="inspection_evidence">Evidence</string>
+    <string name="inspection_no_evidence">No source excerpt available.</string>
+    <string name="inspection_reconstructed_xml">Reconstructed from binary XML</string>
+    <string name="inspection_reconstructed_dex">Reconstructed from DEX instructions</string>
+    <string name="inspection_rule_evidence_ids">Rule %1$s · evidence %2$s</string>
+    <string name="inspection_learn_more">Learn more</string>
+    <string name="inspection_open_in_java">Open in Java</string>
+    <string name="inspection_link_unavailable">Couldn’t open the reference link.</string>
+    <string name="inspection_export_json">Export JSON</string>
+    <string name="inspection_export_working">Saving report…</string>
+    <string name="inspection_export_saved">Report saved.</string>
+    <string name="inspection_export_failed">Couldn’t save the report.</string>
+    <string name="inspection_export_partial">Couldn’t save the report. The destination may contain an incomplete file.</string>
+    <string name="inspection_export_picker_unavailable">Couldn’t open the Android save picker.</string>
+    <string name="inspection_compare">Compare reports</string>
+    <string name="inspection_compare_choose">Choose another inspection report for this package.</string>
+    <string name="inspection_compare_unavailable">Couldn’t open both reports for this comparison.</string>
+    <string name="inspection_compare_loading">Loading comparison…</string>
+    <string name="inspection_compare_no_changes">No comparable changes found.</string>
+    <string name="inspection_compare_added">Added</string>
+    <string name="inspection_compare_removed">Removed</string>
+    <string name="inspection_compare_changed">Changed</string>
+    <string name="inspection_compare_before">Selected report</string>
+    <string name="inspection_compare_after">This report</string>
+</resources>

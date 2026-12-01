@@ -23,8 +23,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.core.view.WindowCompat
@@ -42,6 +46,10 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.njlabs.showjava.inspection.InspectionComparisonCandidate
+import com.njlabs.showjava.inspection.InspectionEvidence
+import com.njlabs.showjava.inspection.InspectionReport
+import com.njlabs.showjava.inspection.ui.InspectionReportScreen
 import com.njlabs.showjava.jobs.DecompileJobStore
 import com.njlabs.showjava.jobs.DecompileResult
 import com.njlabs.showjava.jobs.DecompileService
@@ -49,6 +57,8 @@ import com.njlabs.showjava.jobs.DeleteResultOutcome
 import com.njlabs.showjava.jobs.JobEngine
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobSnapshot
+import com.njlabs.showjava.jobs.InspectionResult
+import com.njlabs.showjava.jobs.OpenInspection
 import com.njlabs.showjava.jobs.OpenResult
 import com.njlabs.showjava.jobs.WorkerMemory
 import com.njlabs.showjava.jobs.readWorkerMemory
@@ -58,6 +68,7 @@ import com.njlabs.showjava.preferences.ReaderPreferences
 import com.njlabs.showjava.preferences.SettingsScreen
 import com.njlabs.showjava.results.LegacyHistoryScreen
 import com.njlabs.showjava.results.LegacyHistoryViewModel
+import com.njlabs.showjava.results.PublishedSources
 import com.njlabs.showjava.results.ResultHistoryScreen
 import com.njlabs.showjava.results.ResultScreen
 import com.njlabs.showjava.results.ResultMessage
@@ -87,6 +98,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.IOException
+import java.text.DateFormat
+import java.util.Date
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -160,7 +173,10 @@ private data object Settings : NavKey
 private data object ViewerSettings : NavKey
 
 @Serializable
-private data class OpenedResult(val id: String, val startExport: Boolean = false) : NavKey
+private data class OpenedResult(val id: String, val startExport: Boolean = false, val source: String? = null) : NavKey
+
+@Serializable
+private data class OpenedInspection(val id: String) : NavKey
 
 @Composable
 private fun ShowJavaScreen(
@@ -195,6 +211,7 @@ private fun ShowJavaScreen(
                     viewModel, preferencesViewModel, inputScroll,
                     onViewSources = { push(Home, OpenedResult(it.toString())) },
                     onExportResult = { push(Home, OpenedResult(it.toString(), startExport = true)) },
+                    onViewInspection = { push(Home, OpenedInspection(it.toString())) },
                     onHistory = { push(Home, ModernHistory) },
                     onLegacyHistory = { push(Home, LegacyHistory) },
                     onSettings = { push(Home, Settings) },
@@ -205,7 +222,10 @@ private fun ShowJavaScreen(
                 val scroll = if (jobs.loaded) historyScroll else rememberLazyListState()
                 ResultHistoryScreen(
                     jobs, scroll,
-                    onOpen = { push(ModernHistory, OpenedResult(it.toString())) },
+                    onOpen = { result ->
+                        push(ModernHistory, if (result is InspectionResult) OpenedInspection(result.id.toString())
+                        else OpenedResult(result.id.toString()))
+                    },
                     onDelete = viewModel::deleteResult,
                     onBack = { pop(ModernHistory) },
                     onLegacyHistory = { push(ModernHistory, LegacyHistory) },
@@ -246,8 +266,42 @@ private fun ShowJavaScreen(
                 OpenedResultScreen(
                     result, preferences.reader, preferencesViewModel::setWrapLines,
                     onBack = { pop(route) }, startExport = route.startExport,
+                    initialSource = route.source,
                     onViewerSettings = { push(route, ViewerSettings) },
                 )
+            }
+            entry<OpenedInspection> { route ->
+                val id = UUID.fromString(route.id)
+                val reportViewModel = viewModel { InspectionResultViewModel(id, viewModel::acquireInspection) }
+                val selection by reportViewModel.selection.collectAsStateWithLifecycle()
+                val jobs by viewModel.jobs.collectAsStateWithLifecycle()
+                when (val current = selection) {
+                    is InspectionSelection.Opened -> {
+                        val packageName = current.report.packageName
+                        val comparisons = jobs.snapshot.artifacts.filterIsInstance<InspectionResult>()
+                            .filter { packageName != null && it.id != id && it.packageName == packageName }
+                            .map {
+                                val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                                    .format(Date(it.completedAt))
+                                InspectionComparisonCandidate(it.id, listOfNotNull(it.inputName, it.version, date).joinToString(" · "))
+                            }
+                        val javaResults = jobs.snapshot.results.filter { it.inputId?.toString() == current.report.snapshotId }
+                        var javaLinks by remember(current.report) { mutableStateOf(emptyMap<InspectionEvidence, JavaEvidenceLink>()) }
+                        LaunchedEffect(current.report, javaResults) {
+                            javaLinks = viewModel.loadJavaLinks(current.report, javaResults)
+                        }
+                        InspectionReportScreen(current.report, { pop(route) }, comparisons, viewModel::loadInspection) { evidence ->
+                            javaLinks[evidence]?.let { link ->
+                                { push(route, OpenedResult(link.resultId.toString(), source = link.path)) }
+                            }
+                        }
+                    }
+                    InspectionSelection.Loading, InspectionSelection.Unavailable -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        TextButton(onClick = { pop(route) }) { Text(stringResource(R.string.result_back)) }
+                        val loading = selection == InspectionSelection.Loading
+                        ResultMessage(if (loading) R.string.inspection_loading_report else R.string.inspection_report_unavailable, loading = loading)
+                    }
+                }
             }
         },
     )
@@ -261,10 +315,11 @@ private fun OpenedResultScreen(
     onBack: () -> Unit,
     startExport: Boolean,
     onViewerSettings: () -> Unit,
+    initialSource: String?,
 ) {
     when (selection) {
         is ResultSelection.Opened -> ResultScreen(
-            selection.value, onBack, readerPreferences, onWrapLinesChange, startExport, onViewerSettings,
+            selection.value, onBack, readerPreferences, onWrapLinesChange, startExport, onViewerSettings, initialSource,
         )
         ResultSelection.Loading, ResultSelection.Unavailable -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.result_back)) }
@@ -294,6 +349,7 @@ internal data class JobUiState(
     val available: Boolean = false,
     val busy: Boolean = false,
     val preparing: Boolean = false,
+    val preparingInspection: Boolean = false,
     val workerMemory: WorkerMemory? = null,
     @StringRes val actionMessage: Int? = null,
 )
@@ -327,6 +383,40 @@ private class ResultViewModel(id: UUID, acquireResult: (UUID) -> OpenResult?) : 
     }
 }
 
+private sealed interface InspectionSelection {
+    data object Loading : InspectionSelection
+    data object Unavailable : InspectionSelection
+    data class Opened(val report: InspectionReport) : InspectionSelection
+}
+
+internal data class JavaEvidenceLink(val resultId: UUID, val path: String)
+
+private val dexClassPath = Regex("""[\p{L}\p{N}_$]+(/[\p{L}\p{N}_$]+)*""")
+private val dexEntryPath = Regex("""classes(?:\d+)?\.dex""")
+
+private class InspectionResultViewModel(id: UUID, acquire: (UUID) -> OpenInspection?) : ViewModel() {
+    private val mutableSelection = MutableStateFlow<InspectionSelection>(InspectionSelection.Loading)
+    val selection = mutableSelection.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            var lease: OpenInspection? = null
+            try {
+                withContext(Dispatchers.IO) { lease = acquire(id) }
+                val report = lease?.report
+                mutableSelection.value = report?.let(InspectionSelection::Opened) ?: InspectionSelection.Unavailable
+                if (report != null) awaitCancellation()
+            } catch (_: IOException) {
+                if (isActive) mutableSelection.value = InspectionSelection.Unavailable
+            } catch (_: SecurityException) {
+                if (isActive) mutableSelection.value = InspectionSelection.Unavailable
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { lease?.close() }
+            }
+        }
+    }
+}
+
 internal class InputViewModel(application: Application) : AndroidViewModel(application) {
     private val store = StagedInputStore({ application.noBackupFilesDir.resolve("staged-input") })
     private val jobDirectory by lazy { application.noBackupFilesDir.resolve(DecompileService.JOBS_DIRECTORY) }
@@ -343,6 +433,41 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
     private var pendingImport: (suspend () -> StagedInput)? = null
 
     fun acquireResult(id: UUID): OpenResult? = jobStore.openResult(id)
+
+    fun acquireInspection(id: UUID): OpenInspection? = jobStore.openInspection(id)
+
+    suspend fun loadInspection(id: UUID): InspectionReport? = withContext(Dispatchers.IO) {
+        try {
+            acquireInspection(id)?.use { it.report }
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    suspend fun loadJavaLinks(report: InspectionReport, results: List<DecompileResult>): Map<InspectionEvidence, JavaEvidenceLink> =
+        withContext(Dispatchers.IO) {
+            if (results.isEmpty() || !report.expandedDex) return@withContext emptyMap()
+            val readers = results.map { it.id to PublishedSources({ getApplication<Application>().noBackupFilesDir }, it.id) }
+            val cache = mutableMapOf<String, JavaEvidenceLink?>()
+            val dexEvidence = report.findings.flatMap { finding -> finding.evidence.filter { dexEntryPath.matches(it.entryPath) } }
+            buildMap {
+                for (evidence in dexEvidence) {
+                    val type = evidence.position.substringBefore(";->").removePrefix("L").takeIf(dexClassPath::matches) ?: continue
+                    val link = if (cache.containsKey(type)) cache[type] else {
+                        readers.firstNotNullOfOrNull { (id, sources) ->
+                            val directory = type.substringBeforeLast('/', "")
+                            val binaryName = type.substringAfterLast('/')
+                            val names = listOf(binaryName, binaryName.substringBefore('$')).distinct()
+                            val name = names.firstOrNull { sources.containsSource(directory, "$it.java") } ?: return@firstNotNullOfOrNull null
+                            JavaEvidenceLink(id, listOf(directory, "$name.java").filter(String::isNotEmpty).joinToString("/"))
+                        }.also { cache[type] = it }
+                    }
+                    if (link != null) put(evidence, link)
+                }
+            }
+        }
 
     fun deleteResult(id: UUID) = updateJob(errorMessage = R.string.history_delete_failed) {
         val outcome = withContext(Dispatchers.IO) { jobStore.deleteResult(id) }
@@ -411,7 +536,21 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun cancelDecompilation() {
+    fun startInspection(preferences: PreferencesViewModel, expandedDex: Boolean = false) {
+        val current = state.value
+        val input = current.input?.takeIf { it.format == InputFormat.APK } ?: return
+        if (current.busy || copyJob?.isActive == true || jobs.value.snapshot.job?.phase?.isActive == true) return
+        updateJob(preparing = true, inspecting = true) {
+            val id = jobStore.enqueue(input, engine = null, expandedDex = expandedDex) ?: return@updateJob
+            try {
+                DecompileService.start(getApplication(), id, preferences.readPreferences().showWorkerMemory, inspection = true)
+            } catch (_: RuntimeException) {
+                withContext(Dispatchers.IO) { jobStore.failToStart(id) }
+            }
+        }
+    }
+
+    fun cancelJob() {
         val job = jobs.value.snapshot.job ?: return
         updateJob { withContext(Dispatchers.IO) { jobStore.cancel(job.id) } }
     }
@@ -425,11 +564,12 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
 
     private fun updateJob(
         preparing: Boolean = false,
+        inspecting: Boolean = false,
         @StringRes errorMessage: Int = R.string.job_action_failed,
         operation: suspend () -> Unit,
     ) {
         if (!jobs.value.available || jobs.value.busy) return
-        mutableJobs.update { it.copy(busy = true, preparing = preparing, actionMessage = null) }
+        mutableJobs.update { it.copy(busy = true, preparing = preparing, preparingInspection = inspecting, actionMessage = null) }
         viewModelScope.launch {
             try {
                 operation()
@@ -440,7 +580,7 @@ internal class InputViewModel(application: Application) : AndroidViewModel(appli
             } catch (_: SecurityException) {
                 mutableJobs.update { it.copy(actionMessage = errorMessage) }
             } finally {
-                mutableJobs.update { it.copy(busy = false, preparing = false) }
+                mutableJobs.update { it.copy(busy = false, preparing = false, preparingInspection = false) }
             }
         }
     }

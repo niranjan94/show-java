@@ -94,6 +94,21 @@ The published GitHub v3.0.5 APK reports version code `30502` and signing certifi
 
 On a disposable API 37 device, v3.0.5 and a minified modern APK signed with the same test key installed in sequence using Android's update path. The legacy app generated Java sources before the update. All original source and metadata hashes matched afterward, and the crash buffer was empty. This covers the local update path with a test signing lineage. Production still needs an upgrade exercise using Play's signing lineage.
 
+### Offline APK inspection
+
+Debug builds ran the manifest and resource scan in airplane mode on API 29 and API 37 with HotSpot unavailable. The installed fixtures used a signed base and feature split and an eight-part set totaling 100,771,178 bytes. Every part in these runs verified. Report time starts at the **Inspect APK** tap and ends when the completed JSON artifact is published. PSS is the largest sampled worker reading.
+
+| Android API | Installed fixture | Time to report | Peak sampled worker PSS | JSON size |
+| --- | --- | ---: | ---: | ---: |
+| 29 | 2 parts, cold worker | 6.79 s | 46.0 MiB | 28,609 bytes |
+| 29 | 8 parts, warm worker | 2.65 s | 52.0 MiB | 42,592 bytes |
+| 37 | 2 parts | 0.99 s | 62.8 MiB | 28,586 bytes |
+| 37 | 8 parts | 4.58 s | 70.3 MiB | 42,551 bytes |
+
+The API 29 timings came from earlier debug builds of the feature. A second API 29 cold run during concurrent emulation took 13.68 seconds and sampled 51.6 MiB worker PSS. Timing includes APK retention and Android service startup. The DEX pass remains an explicit workspace action with its own scan budget.
+
+On API 29, the final debug build opened a standalone split from the document picker and reported the missing base and unknown total part count. History reopened earlier reports after an app restart, and an exported JSON report matched the published artifact byte for byte. The report controls remained reachable at 200% text size. On API 37, a DEX finding opened the matching Java source, the comparison view reopened a previous report, and the report displayed its dark theme.
+
 ### Play release handoff
 
 1. In Latest app bundles, check the maximum version code already used and which legacy artifacts still reach devices. The legacy 3.0.6 prerelease also computes `30604`, so confirm the next valid code before assigning it. In Play App Signing, confirm the registered upload certificate and app signing certificate, then sign the AAB for upload with the registered upload key. [Update requirements](https://support.google.com/googleplay/android-developer/answer/9859350) · [App bundle explorer](https://support.google.com/googleplay/android-developer/answer/9844279) · [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)
