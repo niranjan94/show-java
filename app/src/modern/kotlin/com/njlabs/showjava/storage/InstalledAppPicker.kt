@@ -1,5 +1,6 @@
 package com.njlabs.showjava.storage
 
+import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -229,6 +230,13 @@ private fun InstalledAppRow(app: InstalledApp, icons: InstalledAppIcons, onClick
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        app.apkSizeBytes?.let { bytes ->
+            Text(
+                Formatter.formatShortFileSize(LocalContext.current, bytes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

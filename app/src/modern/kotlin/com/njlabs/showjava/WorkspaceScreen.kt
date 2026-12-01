@@ -795,11 +795,15 @@ private fun RunningPanel(job: DecompileJob?, input: StagedInput?, engine: JobEng
             }
             if (hasClassStats) {
                 val formatNumber = NumberFormat.getIntegerInstance()
+                val processed = formatNumber.format(job.processedClasses ?: 0)
+                val total = formatNumber.format(job.totalClasses ?: 0)
+                val remaining = job.estimatedSecondsRemaining
                 Text(
-                    stringResource(
-                        R.string.workspace_class_progress, formatNumber.format(job?.processedClasses ?: 0),
-                        formatNumber.format(job?.totalClasses ?: 0),
-                    ),
+                    if (remaining == null) {
+                        stringResource(R.string.workspace_class_progress, processed, total)
+                    } else {
+                        stringResource(R.string.workspace_class_progress_estimate, processed, total, durationDescription(remaining))
+                    },
                     style = MaterialTheme.typography.bodyMedium, color = secondary,
                 )
             } else if (job?.phase == JobPhase.RUNNING) {
@@ -997,7 +1001,7 @@ private fun JobRecoveryTips() {
 private fun CompletedPanel(result: DecompileResult, title: String) {
     val colors = MaterialTheme.colorScheme
     val count = pluralStringResource(R.plurals.job_source_count, result.fileCount, result.fileCount)
-    val summary = listOfNotNull(title, count, result.elapsedMillis?.let { elapsedDescription(it) }).joinToString(" · ")
+    val summary = listOfNotNull(title, count, result.elapsedMillis?.let { durationDescription(it / 1_000) }).joinToString(" · ")
     Surface(Modifier.fillMaxWidth(), workspacePanelShape, colors.surfaceContainer) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(40.dp).background(ShowJavaAccent, CircleShape), contentAlignment = Alignment.Center) {
@@ -1016,13 +1020,12 @@ private fun CompletedPanel(result: DecompileResult, title: String) {
 }
 
 @Composable
-private fun elapsedDescription(elapsed: Long): String {
-    val minutes = elapsed / 60_000
-    val seconds = (elapsed / 1_000) % 60
-    return if (minutes > 0) {
-        stringResource(R.string.workspace_duration_minutes, minutes, seconds)
-    } else {
-        stringResource(R.string.workspace_duration_seconds, seconds)
+private fun durationDescription(seconds: Long): String {
+    val minutes = seconds / 60
+    return when {
+        minutes >= 60 -> stringResource(R.string.workspace_duration_hours, minutes / 60, minutes % 60)
+        minutes > 0 -> stringResource(R.string.workspace_duration_minutes, minutes, seconds % 60)
+        else -> stringResource(R.string.workspace_duration_seconds, seconds)
     }
 }
 

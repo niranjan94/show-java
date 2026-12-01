@@ -65,6 +65,7 @@
     <string name="workspace_job_input">%1$s · %2$s</string>
     <string name="workspace_running_percent">%1$s %2$s</string>
     <string name="workspace_class_progress">%1$s of %2$s classes · you can leave the app</string>
+    <string name="workspace_class_progress_estimate">%1$s of %2$s classes · about %3$s remaining · you can leave the app</string>
     <string name="workspace_step_prepare">Preparing input</string>
     <string name="workspace_step_start">Starting</string>
     <string name="workspace_step_complete">Complete</string>
@@ -82,6 +83,7 @@
     <string name="workspace_decompiled">Decompiled</string>
     <string name="workspace_duration_minutes">%1$d min %2$d s</string>
     <string name="workspace_duration_seconds">%1$d s</string>
+    <string name="workspace_duration_hours">%1$d h %2$d min</string>
     <plurals name="workspace_saved_results">
         <item quantity="one">%1$d result saved</item>
         <item quantity="other">%1$d results saved</item>

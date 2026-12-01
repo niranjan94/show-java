@@ -37,6 +37,27 @@ class DecompileJobStoreDiagnosticsTest {
     }
 
     @Test
+    fun classProgressStoresAnEstimateOnlyWhileClassesRemain() {
+        val fixture = prepareJob()
+        fixture.directory.resolve("input.jar").writeBytes(byteArrayOf(1))
+        val state = fixture.root.resolve("state.json")
+        fixture.store.run(fixture.jobId) { _, _, pending, _ ->
+            fixture.store.recordClassProgress(fixture.jobId, 0, 10, 0)
+            assertFalse(JSONObject(state.readText()).getJSONObject("job").has("estimatedSecondsRemaining"))
+
+            fixture.store.recordClassProgress(fixture.jobId, 4, 10, 1_100)
+            assertEquals(2L, JSONObject(state.readText()).getJSONObject("job").getLong("estimatedSecondsRemaining"))
+
+            fixture.store.recordClassProgress(fixture.jobId, 10, 10, 2_000)
+            assertFalse(JSONObject(state.readText()).getJSONObject("job").has("estimatedSecondsRemaining"))
+            pending.resolve("Candidate.java").writeText("class Candidate {}")
+            1
+        }
+
+        assertNull(fixture.store.snapshot().job?.estimatedSecondsRemaining)
+    }
+
+    @Test
     fun unknownDiagnosticsKeepHistoryReadableAndAbandonedPreparationIsRemoved() {
         val fixture = prepareJob(phase = JobPhase.FAILED)
         val record = fixture.root.resolve("state.json")
@@ -50,6 +71,7 @@ class DecompileJobStoreDiagnosticsTest {
 
         assertNull(snapshot.job?.stage)
         assertNull(snapshot.job?.failure)
+        assertNull(snapshot.job?.estimatedSecondsRemaining)
         assertEquals(fixture.priorId, snapshot.result?.id)
         assertFalse(abandoned.exists())
     }

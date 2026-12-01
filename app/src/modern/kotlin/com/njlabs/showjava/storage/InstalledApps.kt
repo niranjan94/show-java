@@ -14,7 +14,7 @@ import java.io.File
 import java.text.Collator
 import kotlin.math.roundToInt
 
-internal data class InstalledApp(val packageName: String, val label: String, val isSystem: Boolean)
+internal data class InstalledApp(val packageName: String, val label: String, val isSystem: Boolean, val apkSizeBytes: Long?)
 
 private val appIconDispatcher = Dispatchers.IO.limitedParallelism(4)
 private const val APP_ICON_CACHE_BYTES = 4 * 1024 * 1024
@@ -67,6 +67,7 @@ internal suspend fun PackageManager.launchableApps(): List<InstalledApp> = withC
                 app.packageName,
                 app.loadLabel(this@launchableApps).toString().take(160),
                 app.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                app.apkFiles()?.let(::installedApkSizeBytes),
             )
         }
         .sortedWith { first, second ->
@@ -98,13 +99,29 @@ private fun PackageManager.packageApkSnapshot(packageName: String): PackageApkSn
         throw InputImportException(InputImportException.Reason.PACKAGE_CHANGED, error)
     }
     val application = info.applicationInfo ?: throw InputImportException(InputImportException.Reason.UNREADABLE)
-    val base = application.sourceDir?.takeIf(String::isNotBlank)
+    val files = application.apkFiles()
         ?: throw InputImportException(InputImportException.Reason.UNREADABLE)
-    val paths = listOf(base) + application.splitSourceDirs.orEmpty()
-    if (paths.any { it.isBlank() } || paths.toSet().size != paths.size) {
-        throw InputImportException(InputImportException.Reason.UNREADABLE)
+    return PackageApkSnapshot(info.longVersionCode, info.lastUpdateTime, files)
+}
+
+private fun ApplicationInfo.apkFiles(): List<File>? {
+    val base = sourceDir?.takeIf(String::isNotBlank) ?: return null
+    val paths = listOf(base) + splitSourceDirs.orEmpty()
+    return paths.takeIf { it.none(String::isBlank) && it.toSet().size == it.size }?.map(::File)
+}
+
+internal fun installedApkSizeBytes(files: List<File>): Long? {
+    var total = 0L
+    for (file in files) {
+        val bytes = try {
+            file.length()
+        } catch (_: SecurityException) {
+            return null
+        }
+        if (bytes <= 0) return null
+        total += bytes
     }
-    return PackageApkSnapshot(info.longVersionCode, info.lastUpdateTime, paths.map(::File))
+    return total.takeIf { it > 0 }
 }
 
 private data class PackageApkSnapshot(val version: Long, val updatedAt: Long, val files: List<File>)
