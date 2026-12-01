@@ -280,15 +280,6 @@ internal fun WorkspaceScreen(
                         Spacer(Modifier.size(12.dp))
                         Text(stringResource(R.string.workspace_title), style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
                     }
-                    if (input == null) {
-                        Text(
-                            stringResource(R.string.workspace_privacy_line),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                 }
             }
         }

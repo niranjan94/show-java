@@ -4,7 +4,6 @@
     <string name="workspace_supported_formats">Pick an installed app, or an APK, DEX or JAR file up to 2 GiB. Runs on this device, offline.</string>
     <string name="workspace_options">App options</string>
     <string name="workspace_settings">Settings</string>
-    <string name="workspace_privacy_line">Offline · Ad-free · No account</string>
     <string name="workspace_change_input">Change</string>
     <string name="workspace_change_failed_input">Change input</string>
     <string name="workspace_another_input">Choose another input</string>
