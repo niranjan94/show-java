@@ -124,6 +124,8 @@ private enum class LicenseDocument(
     SMALI(R.string.settings_license_smali, "licenses/Smali-LICENSE.txt"),
     VINEFLOWER(R.string.engine_vineflower, "META-INF/LICENSE-vineflower.txt", false),
     VINEFLOWER_NOTICES(R.string.settings_license_vineflower_notice, "META-INF/NOTICE-vineflower.txt", false),
+    DEX2JAR_NOTICES(R.string.settings_license_dex2jar_notice, "licenses/Dex2jar-NOTICE.txt"),
+    ASM(R.string.settings_license_asm, "licenses/ASM-LICENSE.txt"),
     SLF4J(R.string.settings_license_slf4j, "licenses/SLF4J.txt"),
     DESUGAR(R.string.settings_license_desugar, "licenses/Desugar-JDK-Libs-2.1.5.txt"),
     DESUGAR_ASSEMBLY(R.string.settings_license_desugar_assembly, "licenses/Desugar-JDK-Libs-Assembly-Exception.txt"),
@@ -529,8 +531,13 @@ private fun DecompilationSettings(
     }
     SettingsCard {
         SettingsRow {
+            AppIcon(AppGlyph.APPS, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsRowText(R.string.settings_apk_engine, stringResource(R.string.settings_apk_engine_hint), Modifier.weight(1f))
+        }
+        SettingsDivider()
+        SettingsRow {
             AppIcon(AppGlyph.LOCK, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            SettingsRowText(R.string.settings_apk_dex_engine, stringResource(R.string.settings_apk_dex_engine_hint), Modifier.weight(1f))
+            SettingsRowText(R.string.settings_dex_engine, stringResource(R.string.settings_dex_engine_hint), Modifier.weight(1f))
         }
     }
     SettingsCard {

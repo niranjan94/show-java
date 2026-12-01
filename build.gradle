@@ -26,3 +26,4 @@ plugins {
 
 ext.jadxVersion = '1.5.6'
 ext.cfrVersion = '0.152'
+ext.dex2jarVersion = '2.4.39'

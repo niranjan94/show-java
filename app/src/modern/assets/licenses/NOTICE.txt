@@ -10,6 +10,8 @@ Android APK Signature Scheme Library (apksig) 9.5.3 is copyright 2016 The Androi
 
 Vineflower 1.12.0 is distributed under the Apache License 2.0. Its license and attribution are in META-INF/LICENSE-vineflower.txt and META-INF/NOTICE-vineflower.txt. Source is available at https://github.com/Vineflower/vineflower/tree/1.12.0. Show Java's corresponding source contains the Android build adaptations.
 
+Dex2jar 2.4.39 and its bundled Android dx code are distributed under the Apache License 2.0. See JADX-Apache-2.0.txt and Dex2jar-NOTICE.txt. Dex2jar ships a modified ASM core alongside standard ASM modules distributed under the BSD 3-Clause License. See ASM-LICENSE.txt. Dex2jar source is available at https://github.com/ThexXTURBOXx/dex2jar/tree/2.4.39.
+
 SLF4J API 2.0.18 is distributed under the MIT License. See SLF4J.txt. The project is at https://www.slf4j.org/.
 
 Desugar JDK Libraries 2.1.5 is distributed under the GNU General Public License, version 2, with the Classpath Exception. See Desugar-JDK-Libs-2.1.5.txt, Desugar-JDK-Libs-Additional-License-Info.txt, and Desugar-JDK-Libs-Assembly-Exception.txt. Its release source is available at https://github.com/google/desugar_jdk_libs/tree/73170c345e6a762fc6a1f0301bb15218850023ef.

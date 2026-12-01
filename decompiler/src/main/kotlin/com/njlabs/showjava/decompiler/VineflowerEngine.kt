@@ -11,31 +11,31 @@ import java.util.jar.Manifest
 
 object VineflowerEngine : DecompilerEngine {
     override val version = "1.12.0"
-    override val supportedFormats = setOf(InputFormat.JAR)
+    override val supportedFormats = setOf(InputFormat.JAR, InputFormat.APK)
 
     override fun decompile(request: DecompilerRequest): Int {
         val output = SourceOutput(request, this)
-        val logger = ErrorLogger()
-        val engine = Fernflower(
-            SourceSaver(output),
-            mapOf(
-                IFernflowerPreferences.THREADS to "1",
-                IFernflowerPreferences.SKIP_EXTRA_FILES to "1",
-                IFernflowerPreferences.DUMP_BYTECODE_ON_ERROR to "0",
-            ),
-            logger,
-        )
-
-        try {
-            engine.addSource(request.input.absoluteFile)
-            engine.decompileContext()
-        } catch (error: UncheckedIOException) {
-            throw error.cause ?: error
-        } finally {
-            engine.clearContext()
+        request.withClassJar { input ->
+            val logger = ErrorLogger()
+            val engine = Fernflower(
+                SourceSaver(output),
+                mapOf(
+                    IFernflowerPreferences.THREADS to "1",
+                    IFernflowerPreferences.SKIP_EXTRA_FILES to "1",
+                    IFernflowerPreferences.DUMP_BYTECODE_ON_ERROR to "0",
+                ),
+                logger,
+            )
+            try {
+                engine.addSource(input.absoluteFile)
+                engine.decompileContext()
+            } catch (error: UncheckedIOException) {
+                throw error.cause ?: error
+            } finally {
+                engine.clearContext()
+            }
+            logger.failure.get()?.let { throw it }
         }
-
-        logger.failure.get()?.let { throw it }
         return output.finish()
     }
 
