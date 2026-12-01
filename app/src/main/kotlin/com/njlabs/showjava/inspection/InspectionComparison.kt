@@ -9,11 +9,15 @@ internal data class InspectionChange(
     val after: String?,
 )
 
-internal data class InspectionComparison(val changes: List<InspectionChange>, val notes: List<String>)
+internal data class InspectionComparison(
+    val changes: List<InspectionChange>,
+    val notes: List<String>,
+    val privacy: PrivacyChangelog,
+)
 
 internal fun compareInspections(previous: InspectionReport, current: InspectionReport): InspectionComparison {
     if (previous.packageName == null || previous.packageName != current.packageName) {
-        return InspectionComparison(emptyList(), listOf("Choose two reports for the same package."))
+        return InspectionComparison(emptyList(), listOf("Choose two reports for the same package."), PrivacyChangelog(emptyList(), limited = true))
     }
     val previousFacts = previous.comparisonFacts()
     val currentFacts = current.comparisonFacts()
@@ -38,7 +42,7 @@ internal fun compareInspections(previous: InspectionReport, current: InspectionR
             else -> null
         }
     }
-    return InspectionComparison(changes, notes)
+    return InspectionComparison(changes, notes, privacyChangelog(previous, current, compatible && completeParts))
 }
 
 private data class ComparedFact(val area: InspectionArea, val title: String, val value: String)

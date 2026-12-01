@@ -381,8 +381,10 @@ private fun escapedXml(value: String): String =
 internal fun semanticId(vararg fields: String?): String =
     sha256(fields.joinToString("\u0000") { safeDisplay(it.orEmpty()) }.toByteArray()).take(24)
 
+internal const val INSPECTION_TEXT_LIMIT = 1024
+
 internal fun safeDisplay(raw: String): String =
-    redactInspectionText(raw.take(8192)).replace(controlCharacters, "").take(1024)
+    redactInspectionText(raw.take(8192)).replace(controlCharacters, "").take(INSPECTION_TEXT_LIMIT)
 
 private val controlCharacters = Regex("[\\x00-\\x1f\\x7f\\u202A-\\u202E\\u2066-\\u2069]")
 private val dexEntry = Regex("classes[0-9]*\\.dex")
