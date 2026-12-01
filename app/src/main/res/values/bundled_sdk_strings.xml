@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bundled_sdk_title">Bundled third-party SDKs</string>
+    <string name="bundled_sdk_older_report">Inspect the APK again to check for bundled SDKs. This report predates the SDK catalog.</string>
+    <string name="bundled_sdk_no_matches">No catalog matches in the scanned APK files.</string>
+    <string name="bundled_sdk_scope">This limited catalog checks for bundled Android SDK code. Matches show presence only. Runtime use and data transmission are unknown.</string>
+    <string name="bundled_sdk_partial">Scan incomplete. Some APK parts or DEX definitions could not be checked.</string>
+    <string name="bundled_sdk_show_matches">Show SDKs and evidence</string>
+    <string name="bundled_sdk_hide_matches">Hide SDKs and evidence</string>
+    <string name="bundled_sdk_vendor">Vendor: %1$s</string>
+    <string name="bundled_sdk_purpose">Typical purpose: %1$s</string>
+    <string name="bundled_sdk_advertising">Advertising</string>
+    <string name="bundled_sdk_attribution">Marketing attribution</string>
+    <string name="bundled_sdk_analytics">Product analytics</string>
+    <string name="bundled_sdk_crash_reporting">Crash reporting</string>
+    <string name="bundled_sdk_error_monitoring">Error and performance monitoring</string>
+    <plurals name="bundled_sdk_match_count">
+        <item quantity="one">%d known SDK matched</item>
+        <item quantity="other">%d known SDKs matched</item>
+    </plurals>
+</resources>

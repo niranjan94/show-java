@@ -106,6 +106,7 @@ internal fun inspectApk(
     inspectNetworkSettings(compatible, base, sdk, sink, archiveBudget, checkpoint, missing.isEmpty() && !unknownCount &&
         compatible.size == packages.size && compatible.all { it.part.status == PartStatus.SCANNED })
     val parts = packages.map(ScannedApk::part) + missing
+    val bundledSdks = inspectBundledSdks(packages, identity, missing.isEmpty() && !unknownCount, sink.coverage, checkpoint)
     return InspectionReport(
         input.snapshotId,
         safeDisplay(input.displayName),
@@ -118,6 +119,7 @@ internal fun inspectApk(
         sink.findings.toList(),
         sink.coverage.toList(),
         expectedPartCount = parts.size.takeUnless { unknownCount },
+        bundledSdks = bundledSdks,
     )
 }
 

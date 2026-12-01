@@ -68,8 +68,10 @@ internal class ReportIndex(val report: InspectionReport) {
     val reviewCounts = findingsByState[FindingState.REVIEW].orEmpty().groupingBy { it.value.area }.eachCount()
     val areas = InspectionArea.entries.filter { it != InspectionArea.BYTECODE || report.expandedDex }
     val scannedParts = report.parts.count { it.status == PartStatus.SCANNED }
-    val unresolvedChecks = report.coverage.distinctBy { it.checkId to it.partOrdinal }.size
-    val incomplete = unresolvedChecks != 0 || report.expectedPartCount != scannedParts || scannedParts != report.parts.size
+    val coverage = report.coverage + report.bundledSdks?.coverage.orEmpty()
+    val unresolvedChecks = coverage.distinctBy { it.checkId to it.partOrdinal }.size
+    val incomplete = unresolvedChecks != 0 || report.expectedPartCount != scannedParts || scannedParts != report.parts.size ||
+        report.bundledSdks?.complete == false
     val initialFilter = FindingState.entries.firstOrNull { !findingsByState[it].isNullOrEmpty() } ?: FindingState.REVIEW
 
     private val observedSigningParts = report.parts.filter {
@@ -117,6 +119,7 @@ internal fun LazyListScope.overviewContent(
             glyph = if (index.incomplete) AppGlyph.WARNING else AppGlyph.CHECK, emphasized = index.incomplete,
         ) { CoverageSummary(index) }
     }
+    item("bundled-sdks") { BundledSdkInventoryCard(index.report.bundledSdks, index.partsByOrdinal) }
     items(index.areas, key = { it.name }) { area ->
         ReportRow(title = stringResource(area.label), onClick = { openArea(area) }, glyph = area.glyph) {
             val description = areaDescription(index, area)
@@ -167,9 +170,9 @@ internal fun LazyListScope.coverageContent(index: ReportIndex, openPart: (Int) -
         }
     }
     partsContent(index.report.parts, openPart)
-    if (index.report.coverage.isNotEmpty()) {
+    if (index.coverage.isNotEmpty()) {
         item("checks-heading") { ReportHeading(stringResource(R.string.inspection_coverage_checks)) }
-        itemsIndexed(index.report.coverage, key = { position, _ -> "check-$position" }) { _, coverage ->
+        itemsIndexed(index.coverage, key = { position, _ -> "check-$position" }) { _, coverage ->
             ReportCard {
                 Text(coverage.message, style = MaterialTheme.typography.bodyLarge)
                 val part = coverage.partOrdinal?.let(index.partsByOrdinal::get)
