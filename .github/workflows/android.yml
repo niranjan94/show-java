@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     name: Test, lint, and package
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     defaults:
       run:
@@ -58,7 +58,7 @@ jobs:
 
       - name: Run checks and build HotSpot packages
         run: |
-          ./gradlew --no-daemon --console=plain --max-workers=2 \
+          ./gradlew --no-daemon --console=plain --max-workers=4 \
             -Pkotlin.compiler.execution.strategy=in-process \
             -PhotspotRuntimeDir="$RUNNER_TEMP/show-java-hotspot" \
             -PhotspotNdkDir="$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" \
@@ -127,7 +127,7 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     environment: play-internal
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     concurrency:
       group: play-internal
