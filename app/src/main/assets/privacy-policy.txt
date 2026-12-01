@@ -8,6 +8,8 @@ When you open a file, Show Java reads the file you select or share and saves a w
 
 Legacy History uses a read-only grant for the folder you link. It keeps the grant across sessions so you can reopen that history. If you choose a location in Android's save picker, Show Java writes the ZIP or JSON report there. The document provider you choose handles any storage or syncing under its own privacy policy.
 
+Network observation is optional and starts only when you choose an app, tap Start observation, and grant Android VPN permission. The VPN endpoint runs on your device and forwards the selected app's internet traffic to its original destinations over your current connection. The report contains destination IP addresses, ports, times, protocols, and byte counts. Traffic is forwarded in memory and TLS remains end-to-end. The latest report stays in memory on your device until you clear it, start another session, or Android closes Show Java.
+
 You can delete saved results in History. Show Java also prunes older results to limit private storage use. Selecting another input replaces the previous selection. Android's Clear storage option removes the app's local data and saved access, and uninstalling removes its private files from the device. You manage original files and exports in their chosen locations.
 
 For privacy questions, contact Niranjan Rajendran at me@niranjan.io.

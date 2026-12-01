@@ -24,6 +24,7 @@ plugins {
 
 android {
     namespace = 'com.njlabs.showjava'
+    ndkVersion = '28.2.13676358'
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -46,6 +47,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/observation/CMakeLists.txt'
+            version '3.22.1'
+        }
     }
 
     buildTypes {

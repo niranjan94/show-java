@@ -123,6 +123,7 @@ private enum class LicenseDocument(
     JADX_NOTICES(R.string.settings_license_jadx_notice, "licenses/JADX-NOTICE.txt"),
     SMALI(R.string.settings_license_smali, "licenses/Smali-LICENSE.txt"),
     HERMES(R.string.settings_license_hermes, "licenses/Hermes-MIT.txt"),
+    ZDTUN(R.string.observation_license, "licenses/Zdtun-LGPL-3.0.txt"),
     VINEFLOWER(R.string.engine_vineflower, "META-INF/LICENSE-vineflower.txt", false),
     VINEFLOWER_NOTICES(R.string.settings_license_vineflower_notice, "META-INF/NOTICE-vineflower.txt", false),
     DEX2JAR_NOTICES(R.string.settings_license_dex2jar_notice, "licenses/Dex2jar-NOTICE.txt"),

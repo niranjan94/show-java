@@ -14,7 +14,7 @@ Rebuild Show Java as a single, ad-free Kotlin and Jetpack Compose app for Androi
 Use JDK 17 and point Gradle to an Android SDK with platform 37.1 and build tools 36.0.0. The active app is in `app/src/main`. The top-level wrapper builds it without production credentials.
 
 ```sh
-sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0' 'platform-tools'
+sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0' 'platform-tools' 'ndk;28.2.13676358' 'cmake;3.22.1'
 ./gradlew assembleDebug lintDebug
 ```
 

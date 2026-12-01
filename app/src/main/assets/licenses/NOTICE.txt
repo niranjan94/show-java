@@ -21,3 +21,5 @@ AndroidX libraries, Gson, the Kotlin standard library, kotlinx.coroutines, and k
 Smali dexlib2 3.0.9 is distributed under BSD 3-Clause and Apache 2.0 terms. See Smali-LICENSE.txt. Source is available at https://github.com/google/smali.
 
 The Hermes disassembly opcode profiles are derived from Meta Platforms, Inc. and affiliates' Hermes bytecode definitions under the MIT License. See Hermes-MIT.txt. Source is available at https://github.com/facebook/hermes.
+
+The network observation forwarder uses zdtun by Emanuele Faranda, distributed under the GNU Lesser General Public License version 3 or later. See Zdtun-LGPL-3.0.txt and Show-Java-GPL-3.0.txt. The corresponding source, including Show Java's changes and the bundled uthash notice, is in app/src/main/cpp/observation/zdtun. Upstream source is available at https://github.com/emanuele-f/zdtun/tree/4a53fbbbfc16ed012af676a871dd989f3583a5e6.
