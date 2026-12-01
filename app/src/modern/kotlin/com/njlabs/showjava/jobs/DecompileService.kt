@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -28,6 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 internal class DecompileService : Service() {
@@ -79,16 +81,19 @@ internal class DecompileService : Service() {
         }
 
         val sampleHeap = intent.getBooleanExtra(EXTRA_SAMPLE_HEAP, false)
+        val backend = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            DecompileBackend.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_BACKEND) } ?: DecompileBackend.AUTO
+        } else {
+            DecompileBackend.AUTO
+        }
         launchRequest(startId) {
-            val cancellation = watchCancellation(id, sampleHeap)
+            val activeHotSpot = AtomicReference<HotSpotWorker?>()
+            val cancellation = watchCancellation(id, sampleHeap, activeHotSpot)
             try {
                 store.run(id) { job, inputs, sources, work ->
-                    val engine = job.engine.adapter
                     val format = checkNotNull(job.inputFormat.engineFormat)
-                    Log.i(TAG, "ART heap ceiling: ${Runtime.getRuntime().maxMemory()} bytes")
-                    Log.i(TAG, "Decompiling $format with ${job.engine.name} ${engine.version}")
                     var nextProgressAt = 0L
-                    engine.decompile(DecompilerRequest(inputs.first(), format, sources, work, splitApks = inputs.drop(1)) { done, total ->
+                    val request = DecompilerRequest(inputs.first(), format, sources, work, splitApks = inputs.drop(1)) { done, total ->
                         val now = SystemClock.elapsedRealtime()
                         if (total > 0 && (now >= nextProgressAt || done == total)) {
                             nextProgressAt = now + PROGRESS_UPDATE_MS
@@ -98,7 +103,8 @@ internal class DecompileService : Service() {
                                 nextProgressAt = Long.MAX_VALUE
                             }
                         }
-                    })
+                    }
+                    decompile(job.engine, request, backend, sampleHeap, activeHotSpot)
                 }
             } catch (_: OutOfMemoryError) {
                 exitAfterHeapExhaustion(id)
@@ -108,6 +114,34 @@ internal class DecompileService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun decompile(
+        engine: JobEngine,
+        request: DecompilerRequest,
+        backend: DecompileBackend,
+        sampleHeap: Boolean,
+        activeHotSpot: AtomicReference<HotSpotWorker?>,
+    ): Int {
+        if (backend != DecompileBackend.ART) {
+            val hotSpot = HotSpotWorker.available(this)
+            if (hotSpot != null) {
+                activeHotSpot.set(hotSpot)
+                try {
+                    Log.i(TAG, "Decompiling ${request.format} with ${engine.name} ${engine.adapter.version} on HotSpot")
+                    return hotSpot.decompile(engine, request, sampleHeap)
+                } catch (failure: HotSpotWorker.StartFailure) {
+                    if (backend == DecompileBackend.HOTSPOT || request.sourceDirectory.list()?.isEmpty() != true) throw failure
+                    Log.w(TAG, "HotSpot startup failed, falling back to ART", failure)
+                    activeHotSpot.set(null)
+                }
+            } else if (backend == DecompileBackend.HOTSPOT) {
+                throw IOException("HotSpot worker is unavailable")
+            }
+        }
+        Log.i(TAG, "ART heap ceiling: ${Runtime.getRuntime().maxMemory()} bytes")
+        Log.i(TAG, "Decompiling ${request.format} with ${engine.name} ${engine.adapter.version}")
+        return engine.adapter.decompile(request)
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
@@ -124,7 +158,11 @@ internal class DecompileService : Service() {
     }
 
     // A sleeping thread avoids resuming coroutine continuations while the engine exhausts the heap.
-    private fun watchCancellation(id: UUID, sampleHeap: Boolean): Thread = thread(isDaemon = true, name = "DecompileCancellation") {
+    private fun watchCancellation(
+        id: UUID,
+        sampleHeap: Boolean,
+        activeHotSpot: AtomicReference<HotSpotWorker?>,
+    ): Thread = thread(isDaemon = true, name = "DecompileCancellation") {
         var memory: WorkerMemorySampler? = null
         try {
             if (sampleHeap) memory = WorkerMemorySampler(noBackupFilesDir.resolve(JOBS_DIRECTORY), id)
@@ -133,7 +171,12 @@ internal class DecompileService : Service() {
                 try {
                     // Decompilers can ignore interrupts, so cancellation stops the worker process.
                     store.killIfCancelling(id, ::killWorker)
-                    memory?.sample()
+                    val hotSpot = activeHotSpot.get()
+                    if (hotSpot == null) {
+                        memory?.sample()
+                    } else {
+                        hotSpot.heap?.let { sample -> memory?.sample(sample) }
+                    }
                 } catch (error: IOException) {
                     if (!Thread.currentThread().isInterrupted) Log.w(TAG, "Could not check cancellation", error)
                 }
@@ -196,6 +239,7 @@ internal class DecompileService : Service() {
         const val JOBS_DIRECTORY = "decompile-jobs"
         private const val EXTRA_JOB_ID = "job-id"
         private const val EXTRA_SAMPLE_HEAP = "sample-heap"
+        private const val EXTRA_BACKEND = "decompile-backend"
         private const val ACTION_REFRESH_NOTIFICATION = "com.njlabs.showjava.action.REFRESH_DECOMPILE_NOTIFICATION"
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "decompile"
@@ -203,10 +247,16 @@ internal class DecompileService : Service() {
         private const val PROGRESS_UPDATE_MS = 750L
         private const val TAG = "DecompileService"
 
-        fun start(context: Context, id: UUID, sampleHeap: Boolean) {
+        fun start(
+            context: Context,
+            id: UUID,
+            sampleHeap: Boolean = false,
+            backend: DecompileBackend = DecompileBackend.AUTO,
+        ) {
             val intent = Intent(context, DecompileService::class.java)
                 .putExtra(EXTRA_JOB_ID, id.toString())
                 .putExtra(EXTRA_SAMPLE_HEAP, sampleHeap)
+                .putExtra(EXTRA_BACKEND, backend.name)
             checkNotNull(context.startForegroundService(intent)) { "Decompilation service is unavailable" }
         }
 

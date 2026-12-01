@@ -32,15 +32,22 @@ internal class WorkerMemorySampler(root: File, id: UUID) : Closeable {
     private var unavailable = false
 
     fun sample() {
+        sample(runtime.totalMemory() - runtime.freeMemory(), runtime.maxMemory())
+    }
+
+    fun sample(memory: WorkerMemory) {
+        sample(memory.usedBytes, memory.heapLimitBytes)
+    }
+
+    private fun sample(usedBytes: Long, heapLimitBytes: Long) {
         if (unavailable) return
         try {
             val writer = output ?: run {
                 if (!directory.isDirectory) return
                 RandomAccessFile(file, "rw").also { output = it }
             }
-            val used = runtime.totalMemory() - runtime.freeMemory()
-            buffer.putLong(0, runtime.maxMemory())
-            buffer.putLong(Long.SIZE_BYTES, used)
+            buffer.putLong(0, heapLimitBytes)
+            buffer.putLong(Long.SIZE_BYTES, usedBytes)
             writer.seek(0)
             writer.write(buffer.array())
         } catch (_: IOException) {

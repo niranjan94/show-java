@@ -2,7 +2,7 @@ plugins {
     id 'com.android.library'
 }
 
-def cfrVersion = '0.152'
+def cfrVersion = rootProject.cfrVersion
 def upstreamCfr = configurations.create('upstreamCfr') {
     canBeConsumed = false
     transitive = false
@@ -45,8 +45,9 @@ dependencies {
     implementation files(cfrBaseJar)
 
     // The 1.5.7 release has no split artifacts on Maven Central.
-    def jadxVersion = '1.5.6'
+    def jadxVersion = rootProject.jadxVersion
     implementation "io.github.skylot:jadx-core:$jadxVersion"
     implementation "io.github.skylot:jadx-dex-input:$jadxVersion"
     implementation "io.github.skylot:jadx-java-input:$jadxVersion"
+    testImplementation 'junit:junit:4.13.2'
 }

@@ -1,0 +1,181 @@
+import javax.inject.Inject
+import org.gradle.api.attributes.java.TargetJvmEnvironment
+
+abstract class CompileHotSpotWorker extends DefaultTask {
+    @Classpath
+    abstract ConfigurableFileCollection getCompiler()
+
+    @Classpath
+    abstract ConfigurableFileCollection getDependencies()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract ConfigurableFileCollection getSources()
+
+    @OutputDirectory
+    abstract DirectoryProperty getClassesDirectory()
+
+    @Inject
+    abstract ExecOperations getExecOperations()
+
+    @Inject
+    abstract FileSystemOperations getFileSystemOperations()
+
+    @TaskAction
+    void compile() {
+        def classes = classesDirectory.get().asFile
+        fileSystemOperations.delete { delete classes }
+        execOperations.javaexec {
+            classpath compiler
+            mainClass = 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler'
+            maxHeapSize = '512m'
+            jvmArgs '-XX:ActiveProcessorCount=2'
+            args '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-d', classes,
+                '-classpath', dependencies.asPath
+            args sources.files
+        }
+    }
+}
+
+abstract class StageHotSpotRuntime extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getRuntimeDirectory()
+
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getWorkerJar()
+
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getLauncherSource()
+
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getLauncherCompiler()
+
+    @OutputDirectory
+    abstract DirectoryProperty getAssetDirectory()
+
+    @OutputDirectory
+    abstract DirectoryProperty getJniDirectory()
+
+    @Inject
+    abstract ExecOperations getExecOperations()
+
+    @Inject
+    abstract FileSystemOperations getFileSystemOperations()
+
+    @TaskAction
+    void stage() {
+        def runtime = runtimeDirectory.get()
+        def runtimeData = runtime.dir('assets/hotspot')
+        def runtimeLibraries = runtime.dir('jniLibs/arm64-v8a')
+        if (!runtimeData.file('lib/modules').asFile.isFile() || !runtimeLibraries.file('libjvm.so').asFile.isFile()) {
+            throw new GradleException('Prepare the HotSpot runtime with tools/hotspot-probe/prepare-runtime.py')
+        }
+
+        fileSystemOperations.sync {
+            from(runtimeData) { into 'hotspot' }
+            from(workerJar) {
+                into 'hotspot'
+                rename { 'worker.jar' }
+            }
+            into assetDirectory.get()
+        }
+
+        def arm64Directory = jniDirectory.get().dir('arm64-v8a')
+        fileSystemOperations.sync {
+            from(runtimeLibraries) { include 'lib*.so' }
+            into arm64Directory
+        }
+        execOperations.exec {
+            executable launcherCompiler.get().asFile
+            args '-O2', '-Wall', '-Wextra', '-Werror', '-Wl,-z,max-page-size=16384',
+                '-Wl,--export-dynamic-symbol=dladdr', '-Wl,--export-dynamic-symbol=dl_iterate_phdr',
+                '-DHOTSPOT_MAIN_CLASS="com/njlabs/showjava/hotspot/WorkerMain"',
+                '-o', arm64Directory.file('libshowjava_hotspot.so').asFile, launcherSource.get().asFile, '-ldl'
+        }
+    }
+}
+
+def runtimeDir = providers.gradleProperty('hotspotRuntimeDir')
+def ndkDir = providers.gradleProperty('hotspotNdkDir').orElse(providers.environmentVariable('ANDROID_NDK_HOME'))
+if (!ndkDir.isPresent()) {
+    throw new GradleException('Set -PhotspotNdkDir to an Android NDK installation when bundling HotSpot')
+}
+
+def workerCompiler = configurations.create('hotspotWorkerCompiler') { canBeConsumed = false }
+def workerDependencies = configurations.create('hotspotWorkerRuntime') {
+    canBeConsumed = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+            objects.named(TargetJvmEnvironment, TargetJvmEnvironment.STANDARD_JVM))
+    }
+}
+
+dependencies {
+    add(workerCompiler.name, 'org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.10')
+    add(workerDependencies.name, 'org.jetbrains.kotlin:kotlin-stdlib:2.4.10')
+    ['jadx-core', 'jadx-dex-input', 'jadx-java-input'].each { artifact ->
+        add(workerDependencies.name, "io.github.skylot:${artifact}:${rootProject.jadxVersion}")
+    }
+    add(workerDependencies.name, "org.benf:cfr:${rootProject.cfrVersion}")
+    add(workerDependencies.name, project(':decompiler:vineflower'))
+}
+
+def adapterSources = rootProject.layout.projectDirectory.dir('decompiler/src/main/kotlin/com/njlabs/showjava/decompiler')
+def compileWorkerCfrPatch = tasks.register('compileHotSpotCfrPatch', JavaCompile) {
+    source(rootProject.layout.projectDirectory.file(
+        'decompiler/src/main/java/org/benf/cfr/reader/bytecode/analysis/variables/VariableNamerDefault.java'))
+    classpath = workerDependencies
+    options.release.set(17)
+    options.encoding = 'UTF-8'
+    destinationDirectory.set(layout.buildDirectory.dir('intermediates/hotspot/cfr'))
+}
+
+def compileWorker = tasks.register('compileHotSpotWorker', CompileHotSpotWorker) {
+    compiler.from(workerCompiler)
+    dependencies.from(workerDependencies)
+    sources.from(fileTree('src/hotspotWorker/kotlin') { include '**/*.kt' })
+    sources.from(['DecompilerEngine', 'SourceOutput', 'CfrEngine', 'JadxAdapter', 'JadxDiagnostics', 'StableJadxThrows',
+        'VineflowerEngine'].collect {
+        adapterSources.file("${it}.kt")
+    })
+    classesDirectory.set(layout.buildDirectory.dir('intermediates/hotspot/classes'))
+}
+
+def archiveWorker = tasks.register('archiveHotSpotWorker', Jar) {
+    archiveFileName = 'worker.jar'
+    destinationDirectory.set(layout.buildDirectory.dir('intermediates/hotspot/worker'))
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest.attributes('Multi-Release': 'true')
+    from(compileWorker.flatMap { it.classesDirectory })
+    from(compileWorkerCfrPatch.flatMap { it.destinationDirectory })
+    from({ workerDependencies.collect { zipTree(it) } }) {
+        exclude 'META-INF/MANIFEST.MF', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'META-INF/*.EC',
+            'module-info.class', 'META-INF/versions/**/module-info.class'
+    }
+}
+
+def stageRuntime = tasks.register('stageHotSpotRuntime', StageHotSpotRuntime) {
+    runtimeDirectory.set(layout.dir(runtimeDir.map { file(it) }))
+    workerJar.set(archiveWorker.flatMap { it.archiveFile })
+    launcherSource.set(rootProject.layout.projectDirectory.file('tools/hotspot-probe/launcher.c'))
+    launcherCompiler.set(ndkDir.map { directory ->
+        layout.projectDirectory.file("${directory}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang")
+    })
+    assetDirectory.set(layout.buildDirectory.dir('generated/hotspot/assets'))
+    jniDirectory.set(layout.buildDirectory.dir('generated/hotspot/jniLibs'))
+}
+
+android.defaultConfig.ndk.abiFilters.add('arm64-v8a')
+android.packaging.jniLibs.useLegacyPackaging = true
+androidComponents.onVariants(androidComponents.selector().all(), { variant ->
+    variant.packaging.jniLibs.useLegacyPackagingFromBundle.set(true)
+    variant.sources.assets.addGeneratedSourceDirectory(stageRuntime) { it.assetDirectory }
+    variant.sources.jniLibs.addGeneratedSourceDirectory(stageRuntime) { it.jniDirectory }
+} as Action)

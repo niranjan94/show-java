@@ -50,7 +50,7 @@ jobs:
         run: |
           ./gradlew --no-daemon --console=plain --max-workers=2 \
             -Pkotlin.compiler.execution.strategy=in-process \
-            :app:testDebugUnitTest :app:lintDebug :app:lintRelease \
+            :app:testDebugUnitTest :decompiler:testDebugUnitTest :app:lintDebug :app:lintRelease \
             :app:assembleDebug :app:assembleRelease :app:bundleRelease
 
       - name: Prepare downloadable packages
@@ -77,6 +77,7 @@ jobs:
           name: android-check-reports
           path: |
             app/build/reports/tests/testDebugUnitTest/
+            decompiler/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-*.html
           if-no-files-found: ignore
           retention-days: 14
