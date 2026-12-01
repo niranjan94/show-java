@@ -5,6 +5,7 @@ private const val PERMISSION_REFERENCE = "https://developer.android.com/guide/to
 private const val BACKUP_REFERENCE = "https://developer.android.com/identity/data/autobackup"
 private const val DEBUG_REFERENCE = "https://developer.android.com/privacy-and-security/risks/android-debuggable"
 private const val LINK_REFERENCE = "https://developer.android.com/training/app-links"
+private val permissionRequestElements = setOf("uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m")
 
 internal class ManifestSettings(
     private val base: ScannedApk?,
@@ -12,12 +13,18 @@ internal class ManifestSettings(
     private val sink: InspectionFacts,
     private val permissionType: (String) -> String?,
 ) {
+    private val bootPermissionEvidence = base?.let { apk ->
+        apk.manifest?.root?.children?.firstOrNull {
+            it.name in permissionRequestElements && it.android("name")?.text == "android.permission.RECEIVE_BOOT_COMPLETED"
+        }?.let { apk.evidence(it, "android:name") }
+    }
+
     fun inspect(archive: ScannedApk, checkpoint: () -> Unit) {
         val root = archive.manifest?.root ?: return
         for (node in root.children) {
             checkpoint()
             when (node.name) {
-                "uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m" -> permission(archive, node)
+                in permissionRequestElements -> permission(archive, node)
                 "permission" -> declaredPermission(archive, node)
             }
         }
@@ -177,6 +184,120 @@ internal class ManifestSettings(
         }
         if (node.name == "provider") provider(archive, node, className, guards.first, componentKey)
         for (filter in filters) intentFilter(archive, filter, className, componentKey, node.name)
+        backgroundCapabilities(archive, node, className, filters, guard, appGuardEvidence)
+    }
+
+    private fun backgroundCapabilities(
+        archive: ScannedApk,
+        node: ApkXmlNode,
+        className: String,
+        filters: List<ApkXmlNode>,
+        guard: Guard,
+        appGuardEvidence: List<InspectionEvidence>,
+    ) {
+        if (node.name != "receiver" && node.name != "service") return
+        val actions = filters.asSequence().flatMap { it.children.asSequence() }
+            .filter { it.name == "action" }.associateBy { it.android("name")?.text }
+        val highlight = if (node.name == "receiver" && "android.intent.action.LOCKED_BOOT_COMPLETED" in actions &&
+            node.android("directBootAware") != null) "android:directBootAware" else "android:name"
+        val matchingBase = base?.takeIf { it.packageName == archive.packageName }
+        val disabledApp = matchingBase?.let { apk ->
+            apk.app?.takeIf { it.android("enabled")?.boolean == false }?.let { apk.evidence(it, "android:enabled") }
+        }
+        val disabledNote = when {
+            node.android("enabled")?.boolean == false -> "The component is disabled in the manifest."
+            disabledApp != null -> "The app is disabled in the base manifest."
+            else -> null
+        }
+
+        fun add(
+            rule: String,
+            title: String,
+            declarations: List<ApkXmlNode>,
+            minimumApi: Int,
+            explanation: String,
+            reference: String,
+            check: String? = null,
+            requiredGuard: String? = null,
+            additionalEvidence: List<InspectionEvidence> = emptyList(),
+        ) {
+            val guardNote = requiredGuard?.let {
+                when {
+                    !guard.resolved -> "The service's binding permission could not be determined."
+                    guard.value?.text != it -> "The service is missing the binding permission Android requires."
+                    else -> null
+                }
+            }
+            val why = listOfNotNull(
+                explanation, disabledNote, guardNote, "Current enablement and actual activity were not checked.",
+            ).joinToString(" ")
+            val evidence = listOf(archive.evidence(node, highlight)) + appGuardEvidence +
+                declarations.map { archive.evidence(it, "android:name") } +
+                listOfNotNull(disabledApp) + additionalEvidence
+            sink.finding(rule, InspectionArea.PERMISSIONS, FindingState.INFO, title, className, guard.label,
+                sdkRange(maxOf(sdk.min ?: minimumApi, minimumApi), null), why, check, evidence, reference)
+        }
+
+        if (node.name == "receiver") {
+            val unlocked = actions["android.intent.action.BOOT_COMPLETED"]
+            val locked = actions["android.intent.action.LOCKED_BOOT_COMPLETED"]
+            val declarations = listOfNotNull(unlocked, locked)
+            if (declarations.isEmpty()) return
+            val permission = bootPermissionEvidence.takeIf { matchingBase != null }
+            val permissionNote = when {
+                permission != null -> "The base manifest requests permission to receive startup broadcasts."
+                matchingBase != null -> "No startup permission request was found in the base manifest."
+                else -> "The matching base manifest was unavailable, so its startup permission request is unknown."
+            }
+            val directBootNote = locked?.let {
+                val flag = node.android("directBootAware")
+                val requirement = "Receiving a startup signal before the first unlock requires Direct Boot."
+                when (flag?.boolean) {
+                    true -> "$requirement The receiver opts into Direct Boot."
+                    false -> "$requirement The receiver's Direct Boot flag is set to false."
+                    null -> if (flag == null) "$requirement The receiver declaration has no Direct Boot flag."
+                        else "$requirement The receiver's Direct Boot flag could not be resolved."
+                }
+            }
+            val baseApp = matchingBase?.app?.takeIf { locked != null }
+            val appDirectBootFlag = baseApp?.android("directBootAware")
+            val appDirectBootNote = appDirectBootFlag?.let {
+                when (it.boolean) {
+                    true -> "The base manifest requests Direct Boot for the entire app. Android can apply that setting to system apps."
+                    false -> "The base manifest sets app-wide Direct Boot to off."
+                    null -> "The base manifest's app-wide Direct Boot setting could not be resolved."
+                }
+            }
+            val appDirectBootEvidence = if (matchingBase != null && baseApp != null && appDirectBootFlag != null) {
+                matchingBase.evidence(baseApp, "android:directBootAware")
+            } else null
+            val explanation = listOfNotNull(
+                "The receiver asks Android for a startup signal after the user unlocks the device.".takeIf { unlocked != null },
+                directBootNote,
+                appDirectBootNote,
+                "A startup signal can let the app begin work in the background. Android requires the app to request startup permission.",
+                permissionNote,
+            ).joinToString(" ")
+            add("background.boot-receiver", "Boot receiver declared", declarations, if (unlocked != null) 1 else 24,
+                explanation, "https://developer.android.com/privacy-and-security/direct-boot",
+                "Android has no standard switch for individual boot receivers. Open the app's Battery usage page in Android Settings. On Android 13 or later, a Restricted setting can delay startup signals for apps targeting those versions until the app starts another way.",
+                additionalEvidence = listOfNotNull(permission, appDirectBootEvidence))
+            return
+        }
+        actions["android.service.notification.NotificationListenerService"]?.let {
+            add("background.notification-listener", "Notification listener declared", listOf(it), 18,
+                "If Android grants notification access, this service can read notifications from other apps as they appear or are removed.",
+                "https://developer.android.com/reference/android/service/notification/NotificationListenerService",
+                "Search Android Settings for Notification access to see whether this app is allowed.",
+                "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
+        }
+        actions["android.accessibilityservice.AccessibilityService"]?.let {
+            add("background.accessibility-service", "Accessibility service declared", listOf(it), 4,
+                "If enabled in Android Settings, this service can receive updates about what happens on screen. Depending on its configuration, it may also read screen content or perform actions.",
+                "https://developer.android.com/reference/android/accessibilityservice/AccessibilityService",
+                "Open Accessibility in Android Settings and look for the app in the list of installed services.",
+                "android.permission.BIND_ACCESSIBILITY_SERVICE")
+        }
     }
 
     private fun provider(archive: ScannedApk, node: ApkXmlNode, name: String, guard: String, componentKey: String) {

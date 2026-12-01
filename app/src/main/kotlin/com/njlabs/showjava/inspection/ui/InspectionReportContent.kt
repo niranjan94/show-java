@@ -217,6 +217,7 @@ internal fun LazyListScope.areaContent(
     openReference: (String) -> Unit,
 ) {
     val facts = index.factsByArea[area].orEmpty()
+    if (area == InspectionArea.PERMISSIONS) backgroundCapabilitiesContent(index, openFinding)
     val sections = when (area) {
         InspectionArea.PERMISSIONS -> listOf(
             FactKind.PERMISSION to R.string.inspection_permissions,
@@ -256,6 +257,22 @@ internal fun LazyListScope.areaContent(
         else -> null
     }
     reference?.let { url -> item("reference") { ReferenceButton { openReference(url) } } }
+}
+
+private val InspectionFinding.isBackgroundCapability: Boolean get() = ruleId.startsWith("background.")
+
+private fun LazyListScope.backgroundCapabilitiesContent(index: ReportIndex, openFinding: (Int) -> Unit) {
+    val findings = index.findingsByArea[InspectionArea.PERMISSIONS].orEmpty().filter { it.value.isBackgroundCapability }
+    if (findings.isEmpty()) return
+    item("background-capabilities") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ReportHeading(stringResource(R.string.inspection_background_capabilities))
+            ReportSecondary(stringResource(R.string.inspection_background_capabilities_description))
+        }
+    }
+    items(findings, key = { "background-${it.index}" }) { (position, finding) ->
+        FindingRow(index, finding) { openFinding(position) }
+    }
 }
 
 private fun LazyListScope.permissionContent(
@@ -300,8 +317,10 @@ internal fun LazyListScope.evidenceContent(
             Text(finding.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             ReportCard {
                 val unavailable = stringResource(R.string.inspection_not_available)
-                ReportField(stringResource(R.string.inspection_observed), finding.observed ?: unavailable, monospace = finding.observed != null)
-                ReportField(stringResource(R.string.inspection_guard), finding.guard ?: unavailable)
+                val observationLabel = if (finding.isBackgroundCapability) R.string.inspection_declared_component else R.string.inspection_observed
+                val guardLabel = if (finding.isBackgroundCapability) R.string.inspection_caller_permission else R.string.inspection_guard
+                ReportField(stringResource(observationLabel), finding.observed ?: unavailable, monospace = finding.observed != null)
+                ReportField(stringResource(guardLabel), finding.guard ?: unavailable)
                 ReportField(stringResource(R.string.inspection_applies), finding.applies ?: unavailable)
             }
         }

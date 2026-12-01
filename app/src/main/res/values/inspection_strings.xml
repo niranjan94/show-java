@@ -114,6 +114,10 @@
     <string name="inspection_app_settings">App configuration</string>
     <string name="inspection_network">Network policy</string>
     <string name="inspection_observed">Observed</string>
+    <string name="inspection_declared_component">Declared component</string>
+    <string name="inspection_caller_permission">Permission required from the caller</string>
+    <string name="inspection_background_capabilities">Background capabilities</string>
+    <string name="inspection_background_capabilities_description">These capabilities are declared in the APK manifest. Current enablement and actual activity were not checked.</string>
     <string name="inspection_guard">Guard</string>
     <string name="inspection_applies">Applies</string>
     <string name="inspection_why">Why it matters</string>

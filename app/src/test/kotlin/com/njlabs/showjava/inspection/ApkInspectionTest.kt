@@ -88,6 +88,92 @@ class ApkInspectionTest {
     }
 
     @Test
+    fun explainsBackgroundDeclarationsWithManifestEvidenceAndDeviceSettingsGuidance() {
+        val report = scanManifest(
+            "background.apk",
+            """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$PACKAGE">
+                <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+                <application>
+                    <receiver android:name=".OnBoot" android:enabled="false" android:directBootAware="true">
+                        <intent-filter>
+                            <action android:name="android.intent.action.BOOT_COMPLETED" />
+                            <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                        </intent-filter>
+                    </receiver>
+                    <service android:name=".Notifications" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+                        <intent-filter>
+                            <action android:name="android.service.notification.NotificationListenerService" />
+                        </intent-filter>
+                    </service>
+                    <service android:name=".Accessibility" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                        <intent-filter>
+                            <action android:name="android.accessibilityservice.AccessibilityService" />
+                        </intent-filter>
+                    </service>
+                    <service android:name=".Unrelated" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                        <intent-filter>
+                            <action android:name="android.intent.action.BOOT_COMPLETED" />
+                        </intent-filter>
+                    </service>
+                </application>
+            </manifest>
+            """,
+        )
+        val reopened = InspectionJson.decode(InspectionJson.encode(report))
+        val findings = reopened.findings.filter { it.ruleId.startsWith("background.") }.associateBy { it.ruleId }
+
+        assertEquals(3, findings.size)
+        assertTrue(findings.values.all { it.state == FindingState.INFO && it.partOrdinal == 0 })
+        assertTrue(findings.values.all {
+            it.why.contains("Current enablement and actual activity were not checked.") &&
+                it.evidence.all { evidence -> evidence.entryPath == MANIFEST_PATH && evidence.partOrdinal == 0 }
+        })
+        val boot = findings.getValue("background.boot-receiver")
+        assertEquals("$PACKAGE.OnBoot", boot.observed)
+        assertTrue(boot.why.contains("disabled in the manifest"))
+        assertTrue(boot.why.contains("before the first unlock"))
+        assertTrue(boot.why.contains("opts into Direct Boot"))
+        assertTrue(boot.why.contains("base manifest requests permission"))
+        assertTrue(boot.check.orEmpty().contains("Battery usage"))
+        assertTrue(boot.evidence.any { it.snippet.contains("android:enabled=\"false\"") })
+        assertTrue(boot.evidence.any { it.snippet.contains("android:directBootAware=\"true\"") })
+        assertTrue(boot.evidence.any { it.snippet.contains("\"android.permission.RECEIVE_BOOT_COMPLETED\"") })
+        assertTrue(boot.evidence.any { it.snippet.contains("\"android.intent.action.BOOT_COMPLETED\"") })
+        assertTrue(boot.evidence.any { it.snippet.contains("\"android.intent.action.LOCKED_BOOT_COMPLETED\"") })
+        val notifications = findings.getValue("background.notification-listener")
+        assertEquals("$PACKAGE.Notifications", notifications.observed)
+        assertTrue(notifications.check.orEmpty().contains("Notification access"))
+        assertTrue(notifications.evidence.any { it.snippet.contains("android.service.notification.NotificationListenerService") })
+        val accessibility = findings.getValue("background.accessibility-service")
+        assertEquals("$PACKAGE.Accessibility", accessibility.observed)
+        assertTrue(accessibility.check.orEmpty().contains("Accessibility"))
+        assertTrue(accessibility.evidence.any { it.snippet.contains("android.accessibilityservice.AccessibilityService") })
+    }
+
+    @Test
+    fun reportsReceiverAndApplicationDirectBootDeclarationsSeparately() {
+        val report = scanManifest(
+            "locked-boot.apk",
+            """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$PACKAGE">
+                <application android:directBootAware="true">
+                    <receiver android:name=".OnBoot">
+                        <intent-filter><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" /></intent-filter>
+                    </receiver>
+                </application>
+            </manifest>
+            """,
+        )
+        val boot = report.findings.single { it.ruleId == "background.boot-receiver" }
+        assertTrue(boot.why.contains("receiver declaration has no Direct Boot flag"))
+        assertTrue(boot.why.contains("Android can apply that setting to system apps."))
+        assertTrue(boot.why.contains("No startup permission request was found in the base manifest."))
+        assertTrue(boot.evidence.any { it.snippet.startsWith("<application") && it.snippet.contains("android:directBootAware=\"true\"") })
+        assertEquals("Android API 24+", boot.applies)
+    }
+
+    @Test
     fun keepsQualifiedNetworkResourceVisibleAsAnAlternative() {
         val report = inspect("base-qualified", "feature")
         val policies = report.facts.filter { it.title == "Domain network policy" && it.value.startsWith("fixture.example") }
