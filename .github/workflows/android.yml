@@ -2,10 +2,10 @@ name: Android CI
 
 on:
   push:
-    branches: [development, modernization/compose-ci]
+    branches: [main]
     tags: ['play-internal/*']
   pull_request:
-    branches: [development, modernization/compose-ci]
+    branches: [main]
 
 permissions:
   contents: read
