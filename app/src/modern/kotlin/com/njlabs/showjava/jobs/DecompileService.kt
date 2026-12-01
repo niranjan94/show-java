@@ -101,13 +101,16 @@ internal class DecompileService : Service() {
                     }
                 } else store.run(id) { job, inputs, sources, work ->
                     val format = checkNotNull(job.inputFormat.engineFormat)
+                    var classProgressStartedAt: Long? = null
                     var nextProgressAt = 0L
                     val request = DecompilerRequest(inputs.first(), format, sources, work, splitApks = inputs.drop(1)) { done, total ->
                         val now = SystemClock.elapsedRealtime()
+                        if (done == 0) classProgressStartedAt = now
                         if (total > 0 && (now >= nextProgressAt || done == total)) {
-                            nextProgressAt = now + PROGRESS_UPDATE_MS
+                            // Let the first processed class establish an estimate before throttling.
+                            nextProgressAt = if (done == 0) 0L else now + PROGRESS_UPDATE_MS
                             try {
-                                store.recordClassProgress(id, done, total)
+                                store.recordClassProgress(id, done, total, classProgressStartedAt?.let { now - it })
                             } catch (_: IOException) {
                                 nextProgressAt = Long.MAX_VALUE
                             }

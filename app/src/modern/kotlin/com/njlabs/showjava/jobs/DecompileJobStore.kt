@@ -49,6 +49,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.ceil
 import com.njlabs.showjava.decompiler.InputFormat as EngineInputFormat
 
 internal enum class JobEngine(@StringRes val label: Int, val adapter: DecompilerEngine) {
@@ -89,6 +90,7 @@ internal data class DecompileJob(
     val apkPartNames: List<String> = emptyList(),
     val installedPackage: String? = null,
     val expandedDex: Boolean = false,
+    val estimatedSecondsRemaining: Long? = null,
 ) {
     val isInspection: Boolean get() = engine == null
 
@@ -455,15 +457,29 @@ internal class DecompileJobStore(private val root: File) {
         true
     }
 
-    fun recordClassProgress(id: UUID, processed: Int, total: Int) =
-        recordProgress(id, JobStage.DECOMPILING, processed, total)
+    fun recordClassProgress(id: UUID, processed: Int, total: Int, elapsedMillis: Long?) {
+        val remaining = if (processed in 1 until total && elapsedMillis != null && elapsedMillis > 0) {
+            ceil(elapsedMillis / 1_000.0 * (total - processed) / processed).toLong()
+        } else {
+            null
+        }
+        recordProgress(id, JobStage.DECOMPILING, processed, total, remaining)
+    }
 
-    private fun recordProgress(id: UUID, stage: JobStage, processed: Int, total: Int) = access {
+    private fun recordProgress(
+        id: UUID,
+        stage: JobStage,
+        processed: Int,
+        total: Int,
+        estimatedSecondsRemaining: Long? = null,
+    ) = access {
         val state = read()
         val current = state.job?.takeIf { it.id == id && it.phase == JobPhase.RUNNING && it.stage == stage }
             ?: return@access
         if (total > 0 && processed in 0..total) {
-            write(state.copy(job = current.copy(processedClasses = processed, totalClasses = total)))
+            write(state.copy(job = current.copy(
+                processedClasses = processed, totalClasses = total, estimatedSecondsRemaining = estimatedSecondsRemaining,
+            )))
         }
     }
 
@@ -683,6 +699,7 @@ internal class DecompileJobStore(private val root: File) {
                 apkPartNames = partNames?.let { names -> List(names.length(), names::getString) }.orEmpty(),
                 installedPackage = it.optString("installedPackage").ifEmpty { null },
                 expandedDex = it.optBoolean("expandedDex"),
+                estimatedSecondsRemaining = it.optLong("estimatedSecondsRemaining", 0).takeIf { seconds -> seconds > 0 },
             )
         }
         val results = if (json.has("results")) {
@@ -743,6 +760,7 @@ internal class DecompileJobStore(private val root: File) {
                     job.inputId?.let { put("inputId", it.toString()) }
                     job.processedClasses?.let { put("processedClasses", it) }
                     job.totalClasses?.let { put("totalClasses", it) }
+                    job.estimatedSecondsRemaining?.let { put("estimatedSecondsRemaining", it) }
                 })
         }
         json.put("results", JSONArray(state.artifacts.map { result ->
