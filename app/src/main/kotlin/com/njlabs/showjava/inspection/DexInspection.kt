@@ -10,6 +10,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
 import com.android.tools.smali.dexlib2.iface.instruction.formats.UnknownInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.util.Utf8Utils
 import java.io.IOException
 import java.util.concurrent.CancellationException
 
@@ -241,7 +242,15 @@ private fun MethodReference.descriptor(): String = buildString {
     if (length > MAX_DESCRIPTOR_CHARS) throw InspectionLimitException("DEX method descriptor is too long")
 }
 
-private fun validateDex(bytes: ByteArray, checkpoint: () -> Unit) {
+private data class DexTables(
+    val dataStart: Long,
+    val strings: IntRange,
+    val types: IntRange,
+    val prototypes: IntRange,
+    val classes: IntRange,
+)
+
+private fun readDexTables(bytes: ByteArray, checkpoint: () -> Unit): DexTables {
     fun invalid() = IOException("Invalid DEX structure")
     if (bytes.size < DEX_HEADER_BYTES || bytes.u32(0) != 0x0a786564L || bytes[7] != 0.toByte() ||
         bytes.u32(32) != bytes.size.toLong() || bytes.u32(36) != DEX_HEADER_BYTES.toLong() ||
@@ -265,7 +274,7 @@ private fun validateDex(bytes: ByteArray, checkpoint: () -> Unit) {
     val mapItems = bytes.u32(map)
     if (mapItems !in 1..128 || map + 4 + mapItems * 12 > bytes.size) throw invalid()
     val strings = table(56, 4, 262_144)
-    table(64, 4, 65_535)
+    val types = table(64, 4, 65_535)
     val prototypes = table(72, 12, 65_535)
     table(80, 8, 65_535)
     table(88, 8, 65_535)
@@ -278,6 +287,12 @@ private fun validateDex(bytes: ByteArray, checkpoint: () -> Unit) {
         if (length > 65_536) throw InspectionLimitException("DEX string exceeds the scan limit")
         if (length >= bytes.size - start) throw invalid()
     }
+    return DexTables(dataStart, strings, types, prototypes, classes)
+}
+
+private fun validateDex(bytes: ByteArray, checkpoint: () -> Unit) {
+    val (dataStart, _, _, prototypes, classes) = readDexTables(bytes, checkpoint)
+    fun invalid() = IOException("Invalid DEX structure")
     for (entry in prototypes step 12) {
         if ((entry - prototypes.first) % 768 == 0) checkpoint()
         val offset = bytes.u32(entry + 8)
@@ -322,12 +337,92 @@ private fun validateDex(bytes: ByteArray, checkpoint: () -> Unit) {
     }
 }
 
+internal fun matchDexClassDescriptors(
+    bytes: ByteArray,
+    descriptors: Set<String>,
+    checkpoint: () -> Unit,
+): Set<String> {
+    val (dataStart, strings, types, _, classes) = readDexTables(bytes, checkpoint)
+    val version = bytes.decodeToString(4, 7)
+    if (version !in setOf("035", "037", "038", "039", "040")) {
+        throw IOException("Unsupported DEX version")
+    }
+    val seenTypes = mutableSetOf<Long>()
+    val byteLength = IntArray(1)
+    var remainingDescriptorBytes = bytes.size
+    return buildSet {
+        for (entry in classes step 32) {
+            if ((entry - classes.first) % 8192 == 0) checkpoint()
+            val typeIndex = bytes.u32(entry)
+            if (!seenTypes.add(typeIndex)) throw IOException("Duplicate DEX class definition")
+            val stringIndex = bytes.u32(types.dexIdOffset(typeIndex))
+            val start = bytes.dexDataOffset(bytes.u32(strings.dexIdOffset(stringIndex)), 2, dataStart)
+            val reader = DexUlebReader(bytes, start)
+            val length = reader.read().toInt()
+            val offset = reader.offset
+            if (length > MAX_DESCRIPTOR_CHARS || length > remainingDescriptorBytes) {
+                throw InspectionLimitException("DEX class descriptors exceed the scan limit")
+            }
+            if (length < 3 || length >= bytes.size - offset || bytes[offset] != 'L'.code.toByte()) {
+                throw IOException("Invalid DEX class descriptor")
+            }
+            val descriptor = try {
+                Utf8Utils.utf8BytesWithUtf16LengthToString(bytes, offset, length, byteLength)
+            } catch (error: RuntimeException) {
+                throw IOException("Invalid DEX class descriptor", error)
+            }
+            remainingDescriptorBytes -= byteLength[0]
+            if (remainingDescriptorBytes < 0) throw InspectionLimitException("DEX class descriptors exceed the scan limit")
+            val end = offset + byteLength[0]
+            if (end >= bytes.size || bytes[end] != 0.toByte() || !descriptor.isDexClassDescriptor(version == "040")) {
+                throw IOException("Invalid DEX class descriptor")
+            }
+            if (descriptor in descriptors) add(descriptor)
+        }
+    }
+}
+
+private fun String.isDexClassDescriptor(allowsSpaces: Boolean): Boolean {
+    if (length < 3 || first() != 'L' || last() != ';') return false
+    var offset = 1
+    var hasName = false
+    while (offset < lastIndex) {
+        val character = Character.codePointAt(this, offset)
+        if (character == '/'.code) {
+            if (!hasName) return false
+            hasName = false
+        } else {
+            if (!isDexNameCharacter(character, allowsSpaces)) return false
+            hasName = true
+        }
+        offset += Character.charCount(character)
+    }
+    return hasName
+}
+
+// SimpleNameChar in https://source.android.com/docs/core/runtime/dex-format#simplename
+private fun isDexNameCharacter(character: Int, allowsSpaces: Boolean): Boolean = when (character) {
+    in 'A'.code..'Z'.code, in 'a'.code..'z'.code, in '0'.code..'9'.code, '$'.code, '-'.code, '_'.code,
+    in 0x00a1..0x1fff, in 0x2010..0x2027, in 0x2030..0xd7ff, in 0xe000..0xffef, in 0x10000..0x10ffff -> true
+    ' '.code, 0x00a0, in 0x2000..0x200a, 0x202f -> allowsSpaces
+    else -> false
+}
+
+private fun IntRange.dexIdOffset(index: Long): Int {
+    val offset = first + 4L * index
+    if (offset > last) throw IOException("Invalid DEX identifier index")
+    return offset.toInt()
+}
+
 private fun ByteArray.dexDataOffset(offset: Long, length: Int, dataStart: Long): Int {
     if (offset !in dataStart..(size - length).toLong()) throw IOException("Invalid DEX data offset")
     return offset.toInt()
 }
 
-private class DexUlebReader(private val bytes: ByteArray, private var offset: Int) {
+private class DexUlebReader(private val bytes: ByteArray, start: Int) {
+    var offset = start
+        private set
+
     fun read(): Long {
         var value = 0L
         for (shift in 0..28 step 7) {

@@ -30,6 +30,7 @@ internal data class InspectionReport(
     val schemaVersion: Int = 1,
     val rulesetVersion: Int = 1,
     val expandedDex: Boolean = false,
+    val bundledSdks: BundledSdkInventory? = null,
 )
 
 @Serializable

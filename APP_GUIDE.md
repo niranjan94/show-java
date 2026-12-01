@@ -42,6 +42,8 @@ Completed results remain available after a failed, cancelled, or interrupted job
 
 Stage an APK file or an installed app, then tap **Without decompiling → Inspect APK**. The scan reads the staged base and available splits. Tap **Open inspection report** when it finishes. The report shows package and signing information, permissions, entry points, app settings, and network policy. Tap **Coverage** to see skipped checks and missing or unreadable parts, including the missing base when you open a standalone split.
 
+**Bundled third-party SDKs** checks packaged DEX against a small offline Android SDK catalog. Expand the section to see the vendor, typical purpose, and class definitions for each match. Bundled code establishes presence only. Runtime use and data transmission are unknown. Renamed or removed classes and incomplete APK sets can hide an SDK from this inventory. [Android SDK signature sources](docs/bundled-sdk-signatures.md)
+
 Open **Findings** to filter **Review**, **Info**, and **Not checked**. Tap a finding to see its evidence and originating split. Use **Inspect APK with code signals** for an optional pass over packaged DEX for selected TLS and WebView settings. A DEX finding can open the matching source file if you decompiled the same selected APK and the source is available.
 
 Open **Report options → Export JSON** to save a versioned report with masked evidence. Use **Compare reports** in the same menu when History contains another report for the package.
