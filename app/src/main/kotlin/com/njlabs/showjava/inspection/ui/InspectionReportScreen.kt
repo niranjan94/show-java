@@ -149,6 +149,11 @@ internal fun InspectionReportScreen(
         page = destination
     }
 
+    fun openComparison() {
+        detailParent = page
+        page = ReportPage.COMPARE
+    }
+
     fun openReference(url: String) {
         val uri = url.toUri()
         if (uri.scheme != "https" || uri.host.isNullOrBlank()) return
@@ -203,8 +208,7 @@ internal fun InspectionReportScreen(
                                     leadingIcon = { AppIcon(AppGlyph.HISTORY) },
                                     onClick = {
                                         menuOpen = false
-                                        detailParent = page
-                                        page = ReportPage.COMPARE
+                                        openComparison()
                                     },
                                 )
                             }
@@ -255,6 +259,7 @@ internal fun InspectionReportScreen(
                                 page = ReportPage.FINDINGS
                             },
                             openCoverage = { page = ReportPage.COVERAGE },
+                            openComparison = if (comparisons.isEmpty()) null else ::openComparison,
                             openArea = { area -> page = ReportPage.entries.first { it.area == area } },
                         )
                         ReportPage.FINDINGS -> findingsContent(index, filter, { filter = it }) {

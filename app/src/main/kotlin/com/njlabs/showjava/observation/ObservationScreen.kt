@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.icu.text.DateFormat
+import android.icu.text.DateIntervalFormat
+import android.icu.util.DateInterval
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
@@ -36,7 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -47,24 +52,29 @@ import com.njlabs.showjava.R
 import com.njlabs.showjava.storage.InstalledAppPicker
 import com.njlabs.showjava.ui.AppGlyph
 import com.njlabs.showjava.ui.AppIcon
-import java.text.DateFormat
 import java.text.NumberFormat
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ObservationScreen(onBack: () -> Unit) {
+internal fun ObservationScreen(initialPackage: String?, onBack: () -> Unit) {
     val context = LocalContext.current
     val packages = context.packageManager
     val connectivity = context.getSystemService(ConnectivityManager::class.java)
     val state by ObservationSession.state.collectAsStateWithLifecycle()
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable { mutableStateOf(initialPackage) }
     var awaitingConsent by rememberSaveable { mutableStateOf<String?>(null) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var showSystemApps by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf<Int?>(null) }
     val target = remember(selected) { selected?.let(packages::observationTarget) }
     val idle = state.phase == ObservationPhase.IDLE
+    val latest = state.report?.takeIf { idle }
+    var setupAfterSession by rememberSaveable {
+        mutableStateOf(latest?.takeIf { initialPackage != null && it.target.packageName != initialPackage }?.startedAt)
+    }
 
     fun start(packageName: String) {
         awaitingConsent = null
@@ -144,8 +154,27 @@ internal fun ObservationScreen(onBack: () -> Unit) {
 
     val displayedTarget = state.target ?: target
     val visibleMessage = message ?: state.message
-    val dateTime = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM) }
-    val numbers = remember { NumberFormat.getIntegerInstance() }
+    val report = latest?.takeUnless { it.startedAt == setupAfterSession }
+    val locale = LocalConfiguration.current.locales[0]
+    val zone = ZoneId.systemDefault()
+    val date = remember(locale) { DateFormat.getInstanceForSkeleton("yMd", locale) }
+    val timeInterval = remember(locale) { DateIntervalFormat.getInstance("jms", locale) }
+    val dateInterval = remember(locale) { DateIntervalFormat.getInstance("yMdjms", locale) }
+    val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+
+    @Composable
+    fun Interval(start: Long, end: Long) {
+        val range = DateInterval(start, end)
+        val startDay = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+        val endDay = Instant.ofEpochMilli(end).atZone(zone).toLocalDate()
+        val label = if (startDay == endDay) {
+            stringResource(R.string.observation_same_day_interval, date.format(Date(start)), timeInterval.format(range))
+        } else {
+            dateInterval.format(range)
+        }
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -163,18 +192,59 @@ internal fun ObservationScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item {
+            if (visibleMessage != null) item("observation-message") {
+                Column {
+                    ObservationStatus(visibleMessage)
+                    when (visibleMessage) {
+                        R.string.observation_notifications_required -> TextButton(onClick = {
+                            open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                        }) { Text(stringResource(R.string.observation_open_settings)) }
+                        R.string.observation_other_vpn -> TextButton(onClick = { open(Intent(Settings.ACTION_VPN_SETTINGS)) }) {
+                            Text(stringResource(R.string.observation_open_vpn_settings))
+                        }
+                    }
+                }
+            }
+            if (report != null) {
+                item("latest-session") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.observation_latest), style = MaterialTheme.typography.titleLarge)
+                        Text(report.target.label, style = MaterialTheme.typography.titleMedium)
+                        Text(report.target.packageName, style = MaterialTheme.typography.bodySmall)
+                        Interval(report.startedAt, report.endedAt)
+                        val count = report.connections.size
+                        Text(if (count == 0) stringResource(R.string.observation_no_connections)
+                            else pluralStringResource(R.plurals.observation_connection_count, count, count))
+                        Text(stringResource(R.string.observation_retention), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (report.truncated) Text(stringResource(R.string.observation_truncated))
+                        Button(onClick = { setupAfterSession = report.startedAt; message = null }) {
+                            Text(stringResource(R.string.observation_new_session))
+                        }
+                        TextButton(onClick = { ObservationSession.clear(); message = null }) {
+                            Text(stringResource(R.string.observation_clear))
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+            if (report == null) item("observation-controls") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.observation_disclosure))
-                    Text(stringResource(R.string.observation_scope), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (idle) {
+                        Text(stringResource(R.string.observation_disclosure))
+                        Text(stringResource(R.string.observation_scope), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (displayedTarget != null) {
                         Text(displayedTarget.label, style = MaterialTheme.typography.titleMedium)
                         Text(displayedTarget.packageName, style = MaterialTheme.typography.bodySmall)
                     }
                     when (state.phase) {
                         ObservationPhase.IDLE -> {
+                            if (latest != null) TextButton(onClick = { setupAfterSession = null; message = null }) {
+                                Text(stringResource(R.string.observation_show_latest))
+                            }
                             OutlinedButton(enabled = awaitingConsent == null, onClick = { choosing = true }) {
-                                Text(stringResource(R.string.observation_choose))
+                                Text(stringResource(if (target == null) R.string.observation_choose else R.string.observation_change_app))
                             }
                             Button(enabled = target != null && awaitingConsent == null, onClick = {
                                 target?.let { app ->
@@ -200,37 +270,12 @@ internal fun ObservationScreen(onBack: () -> Unit) {
                         }
                         ObservationPhase.STOPPING -> ObservationStatus(R.string.observation_stopping)
                     }
-                    if (visibleMessage != null) {
-                        ObservationStatus(visibleMessage)
-                        when (visibleMessage) {
-                            R.string.observation_notifications_required -> TextButton(onClick = {
-                                open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                            }) { Text(stringResource(R.string.observation_open_settings)) }
-                            R.string.observation_other_vpn -> TextButton(onClick = { open(Intent(Settings.ACTION_VPN_SETTINGS)) }) {
-                                Text(stringResource(R.string.observation_open_vpn_settings))
-                            }
-                        }
-                    }
                 }
             }
 
-            state.report?.takeIf { idle }?.let { report ->
-                item {
-                    HorizontalDivider()
-                    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(R.string.observation_latest), style = MaterialTheme.typography.titleLarge)
-                        Text(report.target.label, style = MaterialTheme.typography.titleMedium)
-                        Text(report.target.packageName, style = MaterialTheme.typography.bodySmall)
-                        Text(stringResource(R.string.observation_interval,
-                            dateTime.format(Date(report.startedAt)), dateTime.format(Date(report.endedAt))))
-                        Text(stringResource(R.string.observation_retention), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (report.truncated) Text(stringResource(R.string.observation_truncated))
-                        if (report.connections.isEmpty()) Text(stringResource(R.string.observation_no_connections))
-                        TextButton(onClick = { ObservationSession.clear(); message = null }) {
-                            Text(stringResource(R.string.observation_clear))
-                        }
-                    }
+            if (report != null && report.connections.isNotEmpty()) {
+                item("connection-details") {
+                    Text(stringResource(R.string.observation_connections), style = MaterialTheme.typography.titleMedium)
                 }
                 items(report.connections) { connection ->
                     val address = if (connection.port == 0) connection.address else if (':' in connection.address) {
@@ -243,8 +288,7 @@ internal fun ObservationScreen(onBack: () -> Unit) {
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("$protocol $address", style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.observation_interval,
-                            dateTime.format(Date(connection.firstSeen)), dateTime.format(Date(connection.lastSeen))))
+                        Interval(connection.firstSeen, connection.lastSeen)
                         Text(stringResource(R.string.observation_bytes,
                             numbers.format(connection.sent), numbers.format(connection.received)))
                     }

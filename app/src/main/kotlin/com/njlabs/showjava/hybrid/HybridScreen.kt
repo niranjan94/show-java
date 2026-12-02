@@ -376,10 +376,12 @@ private fun ArtifactList(
         }
         if (showJavaAction || empty) {
             item("java") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    if (!empty) Text(stringResource(R.string.hybrid_java_not_decompiled))
-                    val label = if (empty) R.string.inspection_decompile_to_java else R.string.hybrid_decompile
-                    TextButton(onClick = { onDecompile?.invoke() }, enabled = onDecompile != null) { Text(stringResource(label)) }
+                TextButton(
+                    onClick = { onDecompile?.invoke() },
+                    enabled = onDecompile != null,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(stringResource(R.string.inspection_decompile_to_java))
                 }
             }
         }

@@ -139,6 +139,7 @@
     <string name="inspection_export_partial">Couldn’t save the report. The destination may contain an incomplete file.</string>
     <string name="inspection_export_picker_unavailable">Couldn’t open the Android save picker.</string>
     <string name="inspection_compare">Compare reports</string>
+    <string name="inspection_compare_overview_detail">See what changed between saved scans.</string>
     <string name="inspection_compare_choose">Choose a starting scan. Changes are shown from that scan to the report you have open.</string>
     <string name="inspection_compare_unavailable">Couldn’t open both reports for this comparison.</string>
     <string name="inspection_compare_loading">Loading comparison…</string>

@@ -95,6 +95,7 @@ internal fun LazyListScope.overviewContent(
     index: ReportIndex,
     openFindings: () -> Unit,
     openCoverage: () -> Unit,
+    openComparison: (() -> Unit)?,
     openArea: (InspectionArea) -> Unit,
 ) {
     item("summary") {
@@ -110,6 +111,13 @@ internal fun LazyListScope.overviewContent(
             emphasized = review > 0,
         ) {
             Text("$facts · $unresolved", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    if (openComparison != null) {
+        item("compare-reports") {
+            ReportRow(
+                title = stringResource(R.string.inspection_compare), onClick = openComparison, glyph = AppGlyph.HISTORY,
+            ) { ReportSecondary(stringResource(R.string.inspection_compare_overview_detail)) }
         }
     }
     item("package") { PackageCard(index) }

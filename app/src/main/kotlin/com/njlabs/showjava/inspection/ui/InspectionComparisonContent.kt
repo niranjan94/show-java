@@ -154,7 +154,7 @@ private fun ComparisonVersion(@StringRes label: Int, name: String, version: Stri
 @Composable
 private fun PrivacyChangeCard(change: PrivacyChange) {
     val (kind, name) = change.declaration
-    val permissionLabel = permissionLabels[name]?.takeIf { kind == PrivacyDeclarationKind.PERMISSION }
+    val permissionLabel = privacyPermissionLabels[name]?.takeIf { kind == PrivacyDeclarationKind.PERMISSION }
     val message = when (kind) {
         PrivacyDeclarationKind.PERMISSION -> if (permissionLabel != null) {
             if (change.added) R.string.inspection_privacy_permission_added else R.string.inspection_privacy_permission_removed
@@ -185,7 +185,7 @@ private fun PrivacyChangeCard(change: PrivacyChange) {
     }
 }
 
-private val permissionLabels = mapOf(
+internal val privacyPermissionLabels = mapOf(
     "android.permission.CAMERA" to R.string.inspection_privacy_camera,
     "android.permission.RECORD_AUDIO" to R.string.inspection_privacy_microphone,
     "android.permission.ACCESS_COARSE_LOCATION" to R.string.inspection_privacy_approximate_location,
