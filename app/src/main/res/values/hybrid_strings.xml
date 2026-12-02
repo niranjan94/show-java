@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="hybrid_browse">Browse hybrid code</string>
-    <string name="hybrid_browse_detail">Find packaged JavaScript, web assets, source maps, and Hermes bytecode.</string>
+    <string name="hybrid_browse_detail">JavaScript, source maps, and Hermes</string>
     <string name="hybrid_framework_hint">Hint · %1$s?</string>
     <string name="hybrid_busy">An APK operation is already running.</string>
     <string name="hybrid_scanning">Scanning APK parts…</string>
@@ -129,8 +129,6 @@
     <string name="hybrid_next_segment">Next</string>
     <string name="hybrid_copy_segment">Copy segment</string>
     <string name="hybrid_segment_copied">Segment copied.</string>
-    <string name="hybrid_java_not_decompiled">Java and Kotlin · Not decompiled</string>
-    <string name="hybrid_decompile">Decompile</string>
     <string name="hybrid_snapshot_gone">Android closed Show Java in the background, so the copy of this APK is gone. Pick it again. We never switch to a different APK on our own.</string>
     <string name="hybrid_snapshot_replaced">A different APK is staged. Pick the original APK to reopen these files.</string>
     <string name="hybrid_snapshot_export_hint">Export a ZIP to keep a copy of the files.</string>

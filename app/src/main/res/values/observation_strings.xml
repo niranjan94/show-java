@@ -5,7 +5,9 @@
     <string name="observation_back">Back</string>
     <string name="observation_disclosure">Show Java uses a local Android VPN to forward one app’s traffic to its original destinations. It records only destination addresses, ports, times and byte counts on this device. TLS stays end-to-end.</string>
     <string name="observation_scope">Local network traffic bypasses observation. Open connections may reconnect when a session starts or stops.</string>
+    <string name="observation_workspace_detail">See where this app connects</string>
     <string name="observation_choose">Choose an app</string>
+    <string name="observation_change_app">Change app</string>
     <string name="observation_start">Start observation</string>
     <string name="observation_stop">Stop observation</string>
     <string name="observation_open_app">Open selected app</string>
@@ -26,10 +28,17 @@
     <string name="observation_open_settings">Open notification settings</string>
     <string name="observation_open_vpn_settings">Open VPN settings</string>
     <string name="observation_latest">Latest session</string>
+    <string name="observation_new_session">New observation</string>
+    <string name="observation_show_latest">Show latest session</string>
     <string name="observation_retention">Kept in memory until you clear it, start a new session, or Android closes Show Java. Byte counts include IP headers.</string>
     <string name="observation_truncated">This session exceeded the 500-connection report limit.</string>
     <string name="observation_no_connections">No connections observed.</string>
     <string name="observation_clear">Clear session</string>
-    <string name="observation_interval">%1$s to %2$s</string>
+    <string name="observation_connections">Connection details</string>
+    <plurals name="observation_connection_count">
+        <item quantity="one">%1$,d connection observed</item>
+        <item quantity="other">%1$,d connections observed</item>
+    </plurals>
+    <string name="observation_same_day_interval">%1$s, %2$s</string>
     <string name="observation_bytes">Sent %1$s B · Received %2$s B</string>
 </resources>

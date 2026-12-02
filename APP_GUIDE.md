@@ -17,7 +17,7 @@ The input limit is 2 GiB, combined across all APK parts for an installed app. De
 
 ## Decompile workspace
 
-**Decompile** is the home screen. Use **Choose an installed app** to pick an app directly, or **Choose a file** to open Android's document picker. **Ready to decompile** shows the selected input's name, size, and format. For an installed app, it can also show the package name and the APK parts copied from the device. Use **Change** to select another input. If the new import fails, the workspace keeps the previous selection.
+Use **Choose an installed app** to pick an app directly, or **Choose a file** to open Android's document picker. The input card shows the selected input's name, size, and format. For an installed app, it can also show the package name and the APK parts copied from the device. Use **Change** to select another input. If the new import fails, the workspace keeps the previous selection.
 
 When you open or share a file from another app, Show Java prepares it in the workspace so you can review the selection before starting the job.
 
@@ -40,17 +40,17 @@ Completed results remain available after a failed, cancelled, or interrupted job
 
 ## Inspect an APK
 
-Stage an APK file or an installed app, then tap **Without decompiling → Inspect APK**. The scan reads the staged base and available splits. Tap **Open inspection report** when it finishes. The report shows package and signing information, permissions, entry points, app settings, and network policy. Tap **Coverage** to see skipped checks and missing or unreadable parts, including the missing base when you open a standalone split.
+Stage an APK file or an installed app, then tap **APK tools → Inspect APK**. The scan reads the staged base and available splits. Tap **Open inspection report** when it finishes. The report shows package and signing information, permissions, entry points, app settings, and network policy. Tap **Coverage** to see skipped checks and missing or unreadable parts, including the missing base when you open a standalone split.
 
 **Bundled third-party SDKs** checks packaged DEX against a small offline Android SDK catalog. Expand the section to see the vendor, typical purpose, and class definitions for each match. Bundled code establishes presence only. Runtime use and data transmission are unknown. Renamed or removed classes and incomplete APK sets can hide an SDK from this inventory. [Android SDK signature sources](docs/bundled-sdk-signatures.md)
 
 Open **Findings** to filter **Review**, **Info**, and **Not checked**. Tap a finding to see its evidence and originating split. Use **Inspect APK with code signals** for an optional pass over packaged DEX for selected TLS and WebView settings. A DEX finding can open the matching source file if you decompiled the same selected APK and the source is available.
 
-Open **Report options → Export JSON** to save a versioned report with masked evidence. Use **Compare reports** in the same menu when History contains another report for the package.
+Open **Report options → Export JSON** to save a versioned report with masked evidence. Use **Compare reports** in the overview or report menu when History contains another report for the package.
 
 ## Browse hybrid code
 
-Stage an APK file or an installed app, then tap **Without decompiling → Browse hybrid code**. The browser reads the staged APK parts and lists packaged JavaScript, web assets, source maps, and Hermes bytecode. A name-based hint can appear before scanning. The browser shows the APK part and file path that support each framework label. Open the coverage row for skipped entries and incomplete parts.
+Stage an APK file or an installed app, then tap **APK tools → Browse hybrid code**. The browser reads the staged APK parts and lists packaged JavaScript, web assets, source maps, and Hermes bytecode. A name-based hint can appear before scanning. The browser shows the APK part and file path that support each framework label. Open the coverage row for skipped entries and incomplete parts.
 
 Open a text file to use the source viewer. **Previous** and **Next** move between byte segments in a large preview. **Format JavaScript** is optional. Use **Browse sources from map** to see the original names and the text embedded for each source. You can choose one packaged map to associate with the open bundle. Files labelled **No text in map** have no embedded source text.
 
@@ -64,9 +64,9 @@ Open **Choose an installed app** from the workspace, the **Change** menu, or **C
 
 ## Observe an app’s network connections
 
-Open **App options → Network observation**, choose an installed app, and tap **Start observation**. Enable notifications and approve Android’s VPN prompt when asked. Android can run one VPN per profile. Disconnect any active VPN in Android settings before starting. Use the selected app as usual, then tap **Stop observation** here or in the notification.
+Open **App options → Network observation** or, for a selected installed app, **APK tools → Network observation**. Confirm the selected app or choose a different one, then tap **Start observation**. Enable notifications and approve Android’s VPN prompt when asked. Android can run one VPN per profile. Disconnect any active VPN in Android settings before starting. Use the selected app as usual, then tap **Stop observation** here or in the notification.
 
-The connection report shows destination IP addresses and ports, first and last activity, and sent and received IP bytes, including headers. The report keeps up to 500 connections in memory on your device. **Clear session**, starting a new session, or closing the app process removes the report.
+**Latest session** shows destination IP addresses and ports, first and last activity, and sent and received IP bytes, including headers. It keeps up to 500 connections in memory on your device. Tap **New observation** to prepare another session. **Clear session**, starting a new session, or closing the app process removes the report.
 
 The Android VPN forwards supported TCP, UDP, and ping traffic directly to the selected app’s original destinations. This uses the device’s live internet connection while decompilation and APK inspection work offline. Directly connected local subnets bypass observation, along with private and carrier-grade NAT IPv4 ranges on Android 17 and newer. TLS stays end-to-end. Android routes other apps normally. Apps with shared Android user IDs are excluded. Open connections may reconnect when observation starts or stops. Observation ends if the underlying network changes or loses internet access.
 

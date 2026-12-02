@@ -177,7 +177,7 @@ private data object LegacyHistory : NavKey
 private data object Settings : NavKey
 
 @Serializable
-private data object NetworkObservation : NavKey
+private data class NetworkObservation(val packageName: String? = null) : NavKey
 
 @Serializable
 private data object ViewerSettings : NavKey
@@ -229,11 +229,11 @@ private fun ShowJavaScreen(
                     onHistory = { push(Home, ModernHistory) },
                     onLegacyHistory = { push(Home, LegacyHistory) },
                     onSettings = { push(Home, Settings) },
-                    onNetworkObservation = { push(Home, NetworkObservation) },
+                    onNetworkObservation = { push(Home, NetworkObservation(it)) },
                 )
             }
-            entry<NetworkObservation> {
-                ObservationScreen(onBack = { pop(NetworkObservation) })
+            entry<NetworkObservation> { destination ->
+                ObservationScreen(destination.packageName, onBack = { pop(destination) })
             }
             entry<ModernHistory> {
                 val jobs by viewModel.jobs.collectAsStateWithLifecycle()

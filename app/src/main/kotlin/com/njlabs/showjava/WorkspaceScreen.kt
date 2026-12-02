@@ -54,6 +54,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +91,7 @@ import com.njlabs.showjava.jobs.JobNotificationAction
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobStage
 import com.njlabs.showjava.jobs.PublishedArtifact
+import com.njlabs.showjava.observation.observationTarget
 import com.njlabs.showjava.preferences.PreferencesViewModel
 import com.njlabs.showjava.storage.InputFormat
 import com.njlabs.showjava.storage.InstalledAppPicker
@@ -120,7 +122,7 @@ internal fun WorkspaceScreen(
     onHistory: () -> Unit,
     onLegacyHistory: () -> Unit,
     onSettings: () -> Unit,
-    onNetworkObservation: () -> Unit,
+    onNetworkObservation: (String?) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
@@ -137,6 +139,12 @@ internal fun WorkspaceScreen(
     var chooseEngine by rememberSaveable { mutableStateOf(false) }
     var reviewedResult by rememberSaveable { mutableStateOf<String?>(null) }
     val input = state.input
+    val packages = LocalContext.current.packageManager
+    val installedPackage = input?.takeIf { it.isInstalled }?.packageName
+    val observationPackage = remember(packages, installedPackage) {
+        installedPackage?.takeIf { packages.observationTarget(it) != null }
+    }
+    val openNetworkObservation = { onNetworkObservation(observationPackage) }
     val job = jobs.snapshot.job?.takeIf { jobs.available }
     val recent = jobs.snapshot.result
     val engines = input?.let { staged -> JobEngine.entries.filter { it.supports(staged.format) } }.orEmpty()
@@ -147,6 +155,11 @@ internal fun WorkspaceScreen(
     val jobUsesInput = job != null && input != null && (job.inputId?.let { it == input.id } ?: (job.inputName == input.displayName))
     val completed = recent?.takeIf {
         job?.phase == JobPhase.SUCCEEDED && it.id == job.id && jobUsesInput && it.id.toString() != reviewedResult
+    }
+    val lastArtifact = jobs.snapshot.artifacts.firstOrNull()
+    val inspectionJob = job?.takeIf { it.isInspection && it.phase == JobPhase.SUCCEEDED && jobUsesInput }
+    val finishedInspection = inspectionJob?.let { finished ->
+        jobs.snapshot.artifacts.firstOrNull { it.id == finished.id } as? InspectionResult
     }
     val stoppedInspection = job?.takeIf { it.isInspection && !active && it.phase != JobPhase.SUCCEEDED }
     val stopped = job?.takeIf { !it.isInspection && !active && it.phase != JobPhase.SUCCEEDED }
@@ -194,7 +207,7 @@ internal fun WorkspaceScreen(
     Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         WorkspaceBar(
             onSettings, onLegacyHistory, openFile, openApps, canImport && active,
-            onNetworkObservation = onNetworkObservation,
+            onNetworkObservation = { onNetworkObservation(null) },
             onHistory = onHistory.takeIf { active || retryJob != null },
             onReviewInput = completed?.let { result -> { reviewedResult = result.id.toString() } },
             modifier = Modifier.widthIn(max = workspaceWidth).fillMaxWidth(),
@@ -261,24 +274,6 @@ internal fun WorkspaceScreen(
                             },
                         )
                     }
-                    WorkspacePanel {
-                        EngineSummary(input, engine, engines.size > 1 && canStart) { chooseEngine = true }
-                        if (input != null && engine != null) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            DeobfuscationSettings(deobfuscationEnabled, canStart, viewModel::setDeobfuscation)
-                            if (engine == JobEngine.JADX) {
-                                MappingFileControls(state.mapping?.displayName, canStart, onRemove = viewModel::removeMapping) {
-                                    openMapping(input.id)
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        RecentSummary(
-                            jobs.snapshot.artifacts.firstOrNull(), onViewSources, onViewInspection,
-                            onHistory, showHistoryLink = retryJob == null,
-                        )
-                    }
-                    if (stopped != null && stopped.phase != JobPhase.CANCELLED) JobRecoveryTips()
                 }
             }
             if (input?.format == InputFormat.APK) {
@@ -288,9 +283,36 @@ internal fun WorkspaceScreen(
                 InspectionActions(
                     enabled = canStart,
                     input = input,
+                    inspection = finishedInspection,
+                    onOpenReport = onViewInspection,
                     browse = { onBrowseHybrid(input.id) }.takeIf { !state.busy },
+                    observe = openNetworkObservation.takeIf { observationPackage != null && !state.busy },
                     start = { expandedDex -> viewModel.startInspection(preferencesViewModel, expandedDex) },
                 )
+            }
+            if (!active && completed == null) {
+                WorkspacePanel {
+                    EngineSummary(input, engine, engines.size > 1 && canStart) { chooseEngine = true }
+                    if (input != null && engine != null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        DeobfuscationSettings(deobfuscationEnabled, canStart, viewModel::setDeobfuscation)
+                        if (engine == JobEngine.JADX) {
+                            MappingFileControls(state.mapping?.displayName, canStart, onRemove = viewModel::removeMapping) {
+                                openMapping(input.id)
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (finishedInspection != null && lastArtifact?.id == finishedInspection.id) {
+                        SummaryRow(
+                            AppGlyph.FOLDER, stringResource(R.string.workspace_view_history),
+                            trailingIcon = AppGlyph.RIGHT, onClick = onHistory, minHeight = 52,
+                        )
+                    } else {
+                        RecentSummary(lastArtifact, onViewSources, onViewInspection, onHistory, showHistoryLink = retryJob == null)
+                    }
+                }
+                if (stopped != null && stopped.phase != JobPhase.CANCELLED) JobRecoveryTips()
             }
             state.message?.let { message ->
                 val label = if (message == R.string.input_too_large) {
@@ -328,7 +350,7 @@ internal fun WorkspaceScreen(
                         InputChoices(chooseInput, { chooseInput = false }, openFile, openApps)
                     }
                 }
-                retryJob == null -> {
+                input != null && retryJob == null -> {
                     Button(
                         onClick = start,
                         enabled = engine != null && canStart,
@@ -338,7 +360,7 @@ internal fun WorkspaceScreen(
                         AppIcon(AppGlyph.PLAY, Modifier.size(22.dp))
                         Spacer(Modifier.size(12.dp))
                         Text(
-                            stringResource(if (input?.format == InputFormat.APK) R.string.inspection_decompile_to_java else R.string.workspace_title),
+                            stringResource(if (input.format == InputFormat.APK) R.string.inspection_decompile_to_java else R.string.workspace_title),
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
                         )
                     }
@@ -393,6 +415,7 @@ private fun WorkspaceBar(
                 }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.observation_title)) },
+                    leadingIcon = { AppIcon(AppGlyph.NETWORK) },
                     onClick = { menuOpen = false; onNetworkObservation() },
                 )
                 DropdownMenuItem(
@@ -417,7 +440,7 @@ private fun ChooseInputPanel(enabled: Boolean, onFile: () -> Unit, onInstalledAp
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    stringResource(R.string.workspace_title), style = MaterialTheme.typography.headlineMedium,
+                    stringResource(R.string.workspace_choose_title), style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(
@@ -450,7 +473,7 @@ private fun ReadyPanel(
     Surface(Modifier.fillMaxWidth(), workspacePanelShape, colors.surfaceContainer) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(
-                stringResource(if (stopped || input.format == InputFormat.ODEX) R.string.workspace_selected else R.string.workspace_ready),
+                stringResource(if (stopped || input.format == InputFormat.APK || input.format == InputFormat.ODEX) R.string.workspace_selected else R.string.workspace_ready),
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), color = colors.onSurfaceVariant,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -749,28 +772,53 @@ private fun EnginePicker(
 }
 
 @Composable
-private fun InspectionActions(enabled: Boolean, input: StagedInput, browse: (() -> Unit)?, start: (Boolean) -> Unit) {
+private fun InspectionActions(
+    enabled: Boolean,
+    input: StagedInput,
+    inspection: InspectionResult?,
+    onOpenReport: (UUID) -> Unit,
+    browse: (() -> Unit)?,
+    observe: (() -> Unit)?,
+    start: (Boolean) -> Unit,
+) {
     WorkspacePanel {
         Text(
-            stringResource(R.string.inspection_without_decompiling),
+            stringResource(R.string.inspection_apk_tools),
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).semantics { heading() },
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (inspection != null) {
+            val reviewCount = pluralStringResource(
+                R.plurals.inspection_history_review_count, inspection.reviewCount, inspection.reviewCount,
+            )
+            SummaryRow(
+                AppGlyph.CHECK, stringResource(R.string.inspection_open_report), reviewCount,
+                trailingIcon = AppGlyph.RIGHT, onClick = { onOpenReport(inspection.id) },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
         SummaryRow(
             AppGlyph.SHIELD, stringResource(R.string.inspection_action), stringResource(R.string.inspection_action_detail),
             trailingIcon = AppGlyph.RIGHT.takeIf { enabled }, onClick = { start(false) }.takeIf { enabled },
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SummaryRow(
-            AppGlyph.CODE, stringResource(R.string.inspection_bytecode_action), stringResource(R.string.inspection_bytecode_detail),
-            trailingIcon = AppGlyph.RIGHT.takeIf { enabled }, onClick = { start(true) }.takeIf { enabled },
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         val hint = input.hybridHint()?.let { stringResource(R.string.hybrid_framework_hint, stringResource(it.label)) }
         SummaryRow(
             AppGlyph.CODE, stringResource(R.string.hybrid_browse), hint ?: stringResource(R.string.hybrid_browse_detail),
             trailingIcon = AppGlyph.RIGHT.takeIf { browse != null }, onClick = browse,
+        )
+        if (observe != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SummaryRow(
+                AppGlyph.NETWORK, stringResource(R.string.observation_title), stringResource(R.string.observation_workspace_detail),
+                trailingIcon = AppGlyph.RIGHT, onClick = observe,
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SummaryRow(
+            AppGlyph.CHIP, stringResource(R.string.inspection_bytecode_action), stringResource(R.string.inspection_bytecode_detail),
+            trailingIcon = AppGlyph.RIGHT.takeIf { enabled }, onClick = { start(true) }.takeIf { enabled },
         )
     }
 }

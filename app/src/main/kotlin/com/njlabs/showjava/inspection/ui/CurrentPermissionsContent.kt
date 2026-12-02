@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -101,7 +102,14 @@ internal fun LazyListScope.currentPermissionsContent(result: CurrentPermissions?
             ReportHeading(stringResource(R.string.inspection_current_permissions_requested))
         }
         items(result.requested.entries.toList(), key = { "grant-${it.key}" }) { (name, grant) ->
-            ReportCard { ReportField(name, stringResource(grant.label)) }
+            val label = privacyPermissionLabels[name]?.let { resource ->
+                val locale = LocalConfiguration.current.locales[0]
+                stringResource(resource).replaceFirstChar { it.titlecase(locale) }
+            }
+            ReportCard {
+                ReportField(label ?: name, stringResource(grant.label))
+                if (label != null) ReportSecondary(name)
+            }
         }
     }
 }
