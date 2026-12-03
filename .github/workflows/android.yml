@@ -180,3 +180,4 @@ jobs:
           releaseFiles: dist/show-java-release-signed.aab
           tracks: internal
           status: completed
+          changesNotSentForReview: true
