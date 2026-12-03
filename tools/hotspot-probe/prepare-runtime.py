@@ -27,8 +27,8 @@ TERMUX_PACKAGES = (
      "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"),
     ("z/zlib/zlib_1.4_aarch64.deb",
      "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e"),
-    ("c/ca-certificates-java/ca-certificates-java_1:2026.11.05-1_all.deb",
-     "fec53dea27c7f765487e3c3b63faa7d6134d5b91cec609c02e9a86908d5b954c"),
+    ("c/ca-certificates-java/ca-certificates-java_1:2026.12.03_all.deb",
+     "a9573b7fe917f79f8e53ee7c0d92452d831fd1e6929f7adec396f5ec8b676957"),
 )
 TERMUX_SPAWN_SOURCE = (
     "https://raw.githubusercontent.com/termux/termux-packages/"
