@@ -91,7 +91,6 @@ import com.njlabs.showjava.jobs.JobNotificationAction
 import com.njlabs.showjava.jobs.JobPhase
 import com.njlabs.showjava.jobs.JobStage
 import com.njlabs.showjava.jobs.PublishedArtifact
-import com.njlabs.showjava.observation.observationTarget
 import com.njlabs.showjava.preferences.PreferencesViewModel
 import com.njlabs.showjava.storage.InputFormat
 import com.njlabs.showjava.storage.InstalledAppPicker
@@ -122,7 +121,6 @@ internal fun WorkspaceScreen(
     onHistory: () -> Unit,
     onLegacyHistory: () -> Unit,
     onSettings: () -> Unit,
-    onNetworkObservation: (String?) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
@@ -139,12 +137,6 @@ internal fun WorkspaceScreen(
     var chooseEngine by rememberSaveable { mutableStateOf(false) }
     var reviewedResult by rememberSaveable { mutableStateOf<String?>(null) }
     val input = state.input
-    val packages = LocalContext.current.packageManager
-    val installedPackage = input?.takeIf { it.isInstalled }?.packageName
-    val observationPackage = remember(packages, installedPackage) {
-        installedPackage?.takeIf { packages.observationTarget(it) != null }
-    }
-    val openNetworkObservation = { onNetworkObservation(observationPackage) }
     val job = jobs.snapshot.job?.takeIf { jobs.available }
     val recent = jobs.snapshot.result
     val engines = input?.let { staged -> JobEngine.entries.filter { it.supports(staged.format) } }.orEmpty()
@@ -207,7 +199,6 @@ internal fun WorkspaceScreen(
     Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         WorkspaceBar(
             onSettings, onLegacyHistory, openFile, openApps, canImport && active,
-            onNetworkObservation = { onNetworkObservation(null) },
             onHistory = onHistory.takeIf { active || retryJob != null },
             onReviewInput = completed?.let { result -> { reviewedResult = result.id.toString() } },
             modifier = Modifier.widthIn(max = workspaceWidth).fillMaxWidth(),
@@ -286,7 +277,6 @@ internal fun WorkspaceScreen(
                     inspection = finishedInspection,
                     onOpenReport = onViewInspection,
                     browse = { onBrowseHybrid(input.id) }.takeIf { !state.busy },
-                    observe = openNetworkObservation.takeIf { observationPackage != null && !state.busy },
                     start = { expandedDex -> viewModel.startInspection(preferencesViewModel, expandedDex) },
                 )
             }
@@ -377,7 +367,6 @@ private fun WorkspaceBar(
     onFile: () -> Unit,
     onInstalledApp: () -> Unit,
     canChooseWhileRunning: Boolean,
-    onNetworkObservation: () -> Unit,
     onHistory: (() -> Unit)?,
     onReviewInput: (() -> Unit)?,
     modifier: Modifier,
@@ -413,11 +402,6 @@ private fun WorkspaceBar(
                         onClick = { menuOpen = false; onReviewInput() },
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.observation_title)) },
-                    leadingIcon = { AppIcon(AppGlyph.NETWORK) },
-                    onClick = { menuOpen = false; onNetworkObservation() },
-                )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.workspace_settings)) },
                     leadingIcon = { AppIcon(AppGlyph.SETTINGS) },
@@ -778,7 +762,6 @@ private fun InspectionActions(
     inspection: InspectionResult?,
     onOpenReport: (UUID) -> Unit,
     browse: (() -> Unit)?,
-    observe: (() -> Unit)?,
     start: (Boolean) -> Unit,
 ) {
     WorkspacePanel {
@@ -808,13 +791,6 @@ private fun InspectionActions(
             AppGlyph.CODE, stringResource(R.string.hybrid_browse), hint ?: stringResource(R.string.hybrid_browse_detail),
             trailingIcon = AppGlyph.RIGHT.takeIf { browse != null }, onClick = browse,
         )
-        if (observe != null) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SummaryRow(
-                AppGlyph.NETWORK, stringResource(R.string.observation_title), stringResource(R.string.observation_workspace_detail),
-                trailingIcon = AppGlyph.RIGHT, onClick = observe,
-            )
-        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SummaryRow(
             AppGlyph.CHIP, stringResource(R.string.inspection_bytecode_action), stringResource(R.string.inspection_bytecode_detail),

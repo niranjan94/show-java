@@ -34,8 +34,6 @@ internal enum class AppGlyph(vararg coordinates: IntArray) {
         line(4, 4, 9, 4, 9, 9, 4, 9, 4, 4), line(15, 4, 20, 4, 20, 9, 15, 9, 15, 4),
         line(4, 15, 9, 15, 9, 20, 4, 20, 4, 15), line(15, 15, 20, 15, 20, 20, 15, 20, 15, 15),
     ),
-    NETWORK(line(8, 18, 8, 6, 4, 10), line(8, 6, 12, 10),
-        line(16, 6, 16, 18, 12, 14), line(16, 18, 20, 14)),
     MORE,
     RIGHT(line(9, 6, 15, 12, 9, 18)),
     LEFT(line(15, 6, 9, 12, 15, 18)),

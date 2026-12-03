@@ -46,10 +46,9 @@ jobs:
         run: |
           if [[ ! -f "$ANDROID_HOME/platforms/android-37.1/android.jar" ||
                 ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ||
-                ! -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ||
                 ! -f "$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION/source.properties" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --channel=0 \
-              'platforms;android-37.1' 'build-tools;36.0.0' 'cmake;3.22.1' "ndk;$HOTSPOT_NDK_VERSION" < <(yes)
+              'platforms;android-37.1' 'build-tools;36.0.0' "ndk;$HOTSPOT_NDK_VERSION" < <(yes)
           fi
 
       - name: Prepare HotSpot runtime
@@ -70,7 +69,7 @@ jobs:
         run: |
           bundle=app/build/outputs/bundle/release/app-release.aab
           entries=$(unzip -Z1 "$bundle")
-          for file in assets/hotspot/worker.jar assets/hotspot/lib/modules lib/arm64-v8a/libjvm.so lib/arm64-v8a/libshowjava_hotspot.so lib/arm64-v8a/libshowjava_observation.so; do
+          for file in assets/hotspot/worker.jar assets/hotspot/lib/modules lib/arm64-v8a/libjvm.so lib/arm64-v8a/libshowjava_hotspot.so; do
             grep -Fxq "base/$file" <<< "$entries"
           done
           native=$(mktemp -d)
