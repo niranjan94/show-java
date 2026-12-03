@@ -16,7 +16,6 @@ Thumbs.db
 .project
 .idea
 .gradle
-/app/.cxx/
 /.kotlin/
 build
 *.iml

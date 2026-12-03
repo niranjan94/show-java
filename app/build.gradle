@@ -49,13 +49,6 @@ android {
         compose = true
     }
 
-    externalNativeBuild {
-        cmake {
-            path 'src/main/cpp/observation/CMakeLists.txt'
-            version '3.22.1'
-        }
-    }
-
     buildTypes {
         release {
             minifyEnabled = true

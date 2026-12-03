@@ -4,8 +4,6 @@
 
 Show Java is an ad-free, offline APK, JAR, and DEX decompiler for Android 10 and newer. It reconstructs Java source on your device. [Google Play listing](https://play.google.com/store/apps/details?id=com.njlabs.showjava) · [Legacy releases](https://github.com/niranjan94/show-java/releases)
 
-Optional per-app network observation uses a local Android VPN to forward live connections to their original destinations. Connection metadata stays on the device. [Network observation guide](APP_GUIDE.md#observe-an-apps-network-connections)
-
 ## Formats and engines
 
 | Input | Decompiler |
@@ -22,7 +20,7 @@ Full APK resource extraction is deferred, and legacy ODEX files show an unsuppor
 
 ## Build
 
-Use JDK 17, Android SDK 37.1, Android NDK 28.2.13676358, and CMake 3.22.1 from the Android SDK. The Gradle wrapper builds the debug APK and unsigned release bundle. [Build instructions and verification](MODERNIZATION.md#build-the-modern-app)
+Use JDK 17, Android SDK 37.1, and Android NDK 28.2.13676358. The Gradle wrapper builds the debug APK and unsigned release bundle. [Build instructions and verification](MODERNIZATION.md#build-the-modern-app)
 
 ```sh
 ./gradlew assembleDebug bundleRelease
