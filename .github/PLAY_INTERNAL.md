@@ -5,7 +5,7 @@ Android CI builds ARM64 packages with the checksum-pinned, headless HotSpot runt
 ## Set up the release environment
 
 1. In the Google Cloud project for publishing, enable the Google Play Android Developer API and create a service account. In Play Console, invite its email under **Users and permissions** and grant it access to `com.njlabs.showjava` with **Release apps to testing tracks**. Create a JSON key for the service account and store it securely. [Play Developer API setup](https://developers.google.com/android-publisher/getting_started)
-2. In the repository's GitHub settings, configure the `play-internal` environment. Under **Deployment branches and tags**, allow tags matching `play-internal/*`.
+2. In the repository's GitHub settings, configure the `play-internal` environment. Under **Deployment branches and tags**, allow the `main` branch.
 3. Add these environment secrets and variables.
 
 | Name | Kind | Value |
@@ -20,11 +20,6 @@ The upload key must be active under **App integrity** before publishing. GitHub 
 
 ## Publish a build
 
-Check that the `versionCode` in `app/build.gradle` is available in Play Console. Push a tag for that version code on the commit you want to release. For version code `40000`, run:
+Every push to `main` publishes to internal testing. CI sets the `versionCode` to 40000 plus the number of commits on `main`, so each merge gets a higher code and a commit always maps to the same code. `main` must not be rewritten, because a lower commit count would produce a code Play has already seen. Local builds use the fallback `versionCode` in `app/build.gradle`. `versionName` stays hand-set there.
 
-```sh
-git tag play-internal/40000
-git push origin refs/tags/play-internal/40000
-```
-
-The tag run builds and verifies its own bundle. The publish job signs that artifact, checks the upload certificate fingerprint, and commits the release with status `completed` on the `internal` track. Open the run in GitHub Actions and check the release in Play Console. Configure the tester list and share the opt-in link from **Testing > Internal testing**. [Set up internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)
+The run builds and verifies its own bundle. The publish job signs that artifact, checks the upload certificate fingerprint, and commits the release with status `completed` on the `internal` track. The changes are not sent for review automatically. Send them for review from **Publishing overview** in Play Console. Open the run in GitHub Actions and check the release in Play Console. Configure the tester list and share the opt-in link from **Testing > Internal testing**. [Set up internal testing](https://support.google.com/googleplay/android-developer/answer/9845334)

@@ -3,7 +3,6 @@ name: Android CI
 on:
   push:
     branches: [main]
-    tags: ['play-internal/*']
   pull_request:
     branches: [main]
 
@@ -29,6 +28,7 @@ jobs:
       - name: Check out sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up JDK 17
@@ -56,12 +56,16 @@ jobs:
           python3 tools/hotspot-probe/prepare-runtime.py --headless \
             --spawn-ndk "$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" "$RUNNER_TEMP/show-java-hotspot"
 
+      - name: Resolve version code
+        run: echo "VERSION_CODE=$((40000 + $(git rev-list --count HEAD)))" >> "$GITHUB_ENV"
+
       - name: Run checks and build HotSpot packages
         run: |
           ./gradlew --no-daemon --console=plain --max-workers=4 \
             -Pkotlin.compiler.execution.strategy=in-process \
             -PhotspotRuntimeDir="$RUNNER_TEMP/show-java-hotspot" \
             -PhotspotNdkDir="$ANDROID_HOME/ndk/$HOTSPOT_NDK_VERSION" \
+            -PshowJavaVersionCode="$VERSION_CODE" \
             :app:testDebugUnitTest :decompiler:testDebugUnitTest :app:lintDebug :app:lintRelease \
             :app:assembleDebug :app:assembleRelease :app:bundleRelease
 
@@ -84,13 +88,11 @@ jobs:
               fi
             done <<< "$alignments"
           done
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk)
-            version_code=$(sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p" <<< "$badging")
-            if [[ -z "$version_code" || "$GITHUB_REF_NAME" != "play-internal/$version_code" ]]; then
-              echo "::error::Tag must be play-internal/<versionCode>. Built versionCode: $version_code"
-              exit 1
-            fi
+          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release-unsigned.apk)
+          version_code=$(sed -nE "s/^package: .* versionCode='([0-9]+)'.*/\1/p" <<< "$badging")
+          if [[ "$version_code" != "$VERSION_CODE" ]]; then
+            echo "::error::Built versionCode $version_code does not match the resolved $VERSION_CODE"
+            exit 1
           fi
 
       - name: Prepare downloadable packages
@@ -124,7 +126,7 @@ jobs:
 
   publish-internal:
     name: Publish to Play internal testing
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     environment: play-internal
     runs-on: ubuntu-26.04
