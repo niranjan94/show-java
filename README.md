@@ -26,7 +26,7 @@ Use JDK 17, Android SDK 37.1, and Android NDK 28.2.13676358. The Gradle wrapper 
 ./gradlew assembleDebug bundleRelease
 ```
 
-The Android workflow runs unit tests and debug and release lint on pushes and pull requests for `modernization/compose-ci` and `development`. Successful runs deliver an ARM64 debug APK, an unsigned, minified release bundle, and checksums. Both packages bundle HotSpot. Pushing a `play-internal/<versionCode>` tag signs the release bundle with the Play upload key and publishes it to internal testing. [Play setup and release instructions](.github/PLAY_INTERNAL.md) · [Android workflow](https://github.com/niranjan94/show-java/actions/workflows/android.yml)
+The Android workflow runs unit tests and debug and release lint on pushes and pull requests for `main`. Successful runs deliver an ARM64 debug APK, an unsigned, minified release bundle, and checksums. Both packages bundle HotSpot. Each push to `main` signs the release bundle with the Play upload key and publishes it to internal testing. [Play setup and release instructions](.github/PLAY_INTERNAL.md) · [Android workflow](https://github.com/niranjan94/show-java/actions/workflows/android.yml)
 
 Settings includes the privacy policy for offline viewing. [Privacy policy](app/src/main/assets/privacy-policy.txt)
 
