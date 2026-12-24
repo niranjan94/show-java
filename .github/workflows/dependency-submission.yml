@@ -1,0 +1,41 @@
+name: Dependency submission
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependency-submission-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  submit:
+    name: Submit shipped Gradle dependencies
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Submit dependency graph
+        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # These paths only enable the HotSpot worker configuration. Dependency resolution never reads them.
+          additional-arguments: >-
+            -PhotspotRuntimeDir=${{ runner.temp }}/unused-runtime
+            -PhotspotNdkDir=${{ runner.temp }}/unused-ndk
+          dependency-graph: generate-and-submit
+          dependency-graph-include-configurations: '^(releaseRuntimeClasspath|hotspotWorkerRuntime|upstreamCfr|upstreamDexTranslator|vineflowerSources)$'
