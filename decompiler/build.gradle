@@ -73,6 +73,11 @@ dependencies {
         // JADX shares the patched ASM core supplied by dex2jar.
         exclude group: 'org.ow2.asm', module: 'asm'
     }
+    constraints {
+        implementation("com.google.guava:guava:${rootProject.guavaVersion}") {
+            because 'JADX 1.5.6 requests a version affected by GHSA-xxph-c9ww-hj94'
+        }
+    }
     testImplementation 'junit:junit:4.13.2'
     testImplementation "de.femtopedia.dex2jar:dex-writer:${rootProject.dex2jarVersion}"
 }

@@ -127,6 +127,11 @@ dependencies {
     add(workerDependencies.name, "org.benf:cfr:${rootProject.cfrVersion}")
     add(workerDependencies.name, "de.femtopedia.dex2jar:dex-translator:${rootProject.dex2jarVersion}")
     add(workerDependencies.name, project(':decompiler:vineflower'))
+    constraints {
+        add(workerDependencies.name, "com.google.guava:guava:${rootProject.guavaVersion}") {
+            because 'JADX 1.5.6 requests a version affected by GHSA-xxph-c9ww-hj94'
+        }
+    }
 }
 
 def adapterSources = rootProject.layout.projectDirectory.dir('decompiler/src/main/kotlin/com/njlabs/showjava/decompiler')
