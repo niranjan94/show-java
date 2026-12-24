@@ -20,7 +20,7 @@ Full APK resource extraction is deferred, and legacy ODEX files show an unsuppor
 
 ## Build
 
-Use JDK 17, Android SDK 37.1, and Android NDK 28.2.13676358. The Gradle wrapper builds the debug APK and unsigned release bundle. [Build instructions and verification](MODERNIZATION.md#build-the-modern-app)
+Use JDK 17, Android SDK 37.1, and Android NDK 28.2.13676358. The Gradle wrapper builds the debug APK and unsigned release bundle.
 
 ```sh
 ./gradlew assembleDebug bundleRelease
